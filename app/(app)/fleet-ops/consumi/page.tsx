@@ -73,35 +73,60 @@ export default function ConsumptionPage() {
     {selected && <section className="rounded-xl border bg-white p-4">
       <h2 className="font-semibold">Stime dai rifornimenti</h2>
       <p className="mt-1 text-sm text-slate-600">Clicca una riga per selezionare il singolo rifornimento. I valori anomali sono evidenziati e spiegati.</p>
-      {estimates.length > 0 && <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[1050px] text-left text-sm">
-          <thead className="border-b text-slate-600"><tr>
-            <th className="pb-2 pr-3 font-medium">Data</th><th className="pb-2 pr-3 font-medium">Km da / a</th>
-            <th className="pb-2 pr-3 font-medium">Percorso</th><th className="pb-2 pr-3 font-medium">Litri</th>
-            <th className="pb-2 pr-3 font-medium">Consumo</th><th className="pb-2 pr-3 font-medium">Resa</th><th className="pb-2 pr-3 font-medium">Costo</th>
-            <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 pr-3 font-medium">Pagamento</th>
-            <th className="pb-2 pr-3 font-medium">Autista</th><th className="pb-2 font-medium">Stato</th>
-          </tr></thead>
-          <tbody>{estimates.map(row => <tr key={row.id} onClick={() => setSelectedFuel(row)}
-            className={row.anomaly ? "cursor-pointer border-b bg-rose-50 text-rose-900" : selectedFuel?.id === row.id ? "cursor-pointer border-b bg-blue-50 ring-2 ring-inset ring-blue-500" : "cursor-pointer border-b hover:bg-slate-50"}>
-            <td className="py-3 pr-3 whitespace-nowrap font-medium">{formatDate(row.fuel_date)}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.previous_km_at_fuel.toLocaleString("it-IT")} → {row.km_at_fuel.toLocaleString("it-IT")}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.calculation_available ? row.distance_km.toLocaleString("it-IT") + " km" : "—"}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{decimal.format(row.liters)} L</td>
-            <td className="py-3 pr-3 whitespace-nowrap font-medium">{row.liters_per_100km == null ? "Non calcolabile" : decimal.format(row.liters_per_100km) + " L/100 km"}</td>
-            <td className="py-3 pr-3 whitespace-nowrap font-medium">{formatKmPerLiter(row.liters_per_100km)}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.cost == null ? "—" : money.format(row.cost)}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.unit_cost == null ? "—" : money.format(row.unit_cost)}</td>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.invoice_supplier || "—"}</td>
-            <td className="py-3 pr-3">{row.driver_name || "—"}</td>
-            <td className="py-3 whitespace-nowrap">{row.anomaly
-              ? <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">Anomalia</span>
-              : row.approval_status === "pending"
-                ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Da approvare</span>
-                : <span className="text-slate-500">Regolare</span>}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
+      {estimates.length > 0 && <>
+        <div className="mt-3 space-y-2 md:hidden">
+          {estimates.map(row => <button key={row.id} type="button" onClick={() => setSelectedFuel(row)}
+            className={row.anomaly ? "w-full rounded-lg border border-rose-200 bg-rose-50 p-3 text-left text-rose-900" : selectedFuel?.id === row.id ? "w-full rounded-lg border-2 border-blue-500 bg-blue-50 p-3 text-left" : "w-full rounded-lg border border-slate-200 bg-white p-3 text-left"}>
+            <div className="flex items-start justify-between gap-3">
+              <span className="font-semibold">{formatDate(row.fuel_date)}</span>
+              {row.anomaly
+                ? <span className="shrink-0 rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">Anomalia</span>
+                : row.approval_status === "pending"
+                  ? <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Da approvare</span>
+                  : <span className="text-xs text-slate-500">Regolare</span>}
+            </div>
+            <p className="mt-2 text-sm">Km: {row.previous_km_at_fuel.toLocaleString("it-IT")} → {row.km_at_fuel.toLocaleString("it-IT")}</p>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <div><dt className="text-xs text-slate-500">Litri</dt><dd className="font-medium">{decimal.format(row.liters)} L</dd></div>
+              <div><dt className="text-xs text-slate-500">Percorso</dt><dd className="font-medium">{row.calculation_available ? row.distance_km.toLocaleString("it-IT") + " km" : "Non calcolabile"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Consumo</dt><dd className="font-medium">{row.liters_per_100km == null ? "Non calcolabile" : decimal.format(row.liters_per_100km) + " L/100 km"}</dd></div>
+              <div><dt className="text-xs text-slate-500">Resa</dt><dd className="font-medium">{formatKmPerLiter(row.liters_per_100km)}</dd></div>
+              <div><dt className="text-xs text-slate-500">Costo</dt><dd className="font-medium">{row.cost == null ? "—" : money.format(row.cost)}</dd></div>
+              <div><dt className="text-xs text-slate-500">Pagamento</dt><dd className="font-medium">{row.invoice_supplier || "—"}</dd></div>
+            </dl>
+            {row.driver_name && <p className="mt-3 text-xs text-slate-500">Autista: {row.driver_name}</p>}
+          </button>)}
+        </div>
+        <div className="mt-3 hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[1050px] text-left text-sm">
+            <thead className="border-b text-slate-600"><tr>
+              <th className="pb-2 pr-3 font-medium">Data</th><th className="pb-2 pr-3 font-medium">Km da / a</th>
+              <th className="pb-2 pr-3 font-medium">Percorso</th><th className="pb-2 pr-3 font-medium">Litri</th>
+              <th className="pb-2 pr-3 font-medium">Consumo</th><th className="pb-2 pr-3 font-medium">Resa</th><th className="pb-2 pr-3 font-medium">Costo</th>
+              <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 pr-3 font-medium">Pagamento</th>
+              <th className="pb-2 pr-3 font-medium">Autista</th><th className="pb-2 font-medium">Stato</th>
+            </tr></thead>
+            <tbody>{estimates.map(row => <tr key={row.id} onClick={() => setSelectedFuel(row)}
+              className={row.anomaly ? "cursor-pointer border-b bg-rose-50 text-rose-900" : selectedFuel?.id === row.id ? "cursor-pointer border-b bg-blue-50 ring-2 ring-inset ring-blue-500" : "cursor-pointer border-b hover:bg-slate-50"}>
+              <td className="py-3 pr-3 whitespace-nowrap font-medium">{formatDate(row.fuel_date)}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{row.previous_km_at_fuel.toLocaleString("it-IT")} → {row.km_at_fuel.toLocaleString("it-IT")}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{row.calculation_available ? row.distance_km.toLocaleString("it-IT") + " km" : "—"}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{decimal.format(row.liters)} L</td>
+              <td className="py-3 pr-3 whitespace-nowrap font-medium">{row.liters_per_100km == null ? "Non calcolabile" : decimal.format(row.liters_per_100km) + " L/100 km"}</td>
+              <td className="py-3 pr-3 whitespace-nowrap font-medium">{formatKmPerLiter(row.liters_per_100km)}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{row.cost == null ? "—" : money.format(row.cost)}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{row.unit_cost == null ? "—" : money.format(row.unit_cost)}</td>
+              <td className="py-3 pr-3 whitespace-nowrap">{row.invoice_supplier || "—"}</td>
+              <td className="py-3 pr-3">{row.driver_name || "—"}</td>
+              <td className="py-3 whitespace-nowrap">{row.anomaly
+                ? <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">Anomalia</span>
+                : row.approval_status === "pending"
+                  ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Da approvare</span>
+                  : <span className="text-slate-500">Regolare</span>}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </>}
       {selectedFuel && <aside className={selectedFuel.anomaly ? "mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4" : "mt-4 rounded-lg border bg-slate-50 p-4"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Rifornimento selezionato · {formatDate(selectedFuel.fuel_date)}</h3>
