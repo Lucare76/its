@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildGpsVehicleMatcher } from "@/lib/server/gps-vehicle-match";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { fetchRadiusAllPositions } from "@/lib/server/radius-adapter";
 import { reverseGeocodeCoordinates } from "@/lib/server/geocoding";
@@ -195,12 +196,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    type MappedVehicle = VehicleRow & { radius_vehicle_id: string };
-    const pmsByRadiusId = new Map<string, MappedVehicle>(
-      vehicles
-        .filter((vehicle): vehicle is MappedVehicle => typeof vehicle.radius_vehicle_id === "string" && vehicle.radius_vehicle_id.trim().length > 0)
-        .map((vehicle) => [vehicle.radius_vehicle_id, vehicle])
-    );
+    // Abbinamento per id Radius o, in mancanza, per targa (vedi gps-vehicle-match).
+    const matchVehicle = buildGpsVehicleMatcher(vehicles);
 
     const uniqueCoordinateKeys = Array.from(new Set(positions.map((position) => `${position.lat.toFixed(4)},${position.lng.toFixed(4)}`)));
     const reverseGeoEntries = await Promise.all(
@@ -215,7 +212,7 @@ export async function GET(request: NextRequest) {
     const reverseGeoByKey = new Map(reverseGeoEntries);
 
     const entries: GpsControlRoomEntry[] = positions.map((position) => {
-      const pmsVehicle = pmsByRadiusId.get(position.radius_vehicle_id) ?? null;
+      const pmsVehicle = matchVehicle(position);
       const binding = pmsVehicle ? activeServiceByVehicleId.get(pmsVehicle.id) ?? null : null;
       const activeService = binding?.service ?? null;
       const assignedDriverName = binding?.assignment?.driver_user_id ? membershipByUserId.get(binding.assignment.driver_user_id) ?? null : null;
@@ -228,7 +225,7 @@ export async function GET(request: NextRequest) {
         ...position,
         pms_vehicle_id: pmsVehicle?.id ?? null,
         pms_label: pmsVehicle?.label ?? null,
-        plate: pmsVehicle?.plate ?? null,
+        plate: pmsVehicle?.plate ?? position.plate ?? null,
         default_zone: pmsVehicle?.default_zone ?? null,
         current_address: reverseGeo?.address ?? null,
         current_city: reverseGeo?.city ?? null,

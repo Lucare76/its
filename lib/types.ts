@@ -469,6 +469,8 @@ export interface GpsVehiclePosition {
   driver_name: string | null;
   line_name: string | null;
   online: boolean;
+  /** Targa come la manda Radius (vehicle_registration); serve ad abbinare il mezzo. */
+  plate: string | null;
 }
 
 export interface GpsLiveEntry extends GpsVehiclePosition {
