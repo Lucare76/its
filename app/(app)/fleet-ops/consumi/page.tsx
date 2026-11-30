@@ -108,7 +108,12 @@ export default function ConsumptionPage() {
           {selectedFuel.anomaly && <span className="rounded-full bg-rose-600 px-2 py-1 text-xs font-semibold text-white">Da verificare</span>}
         </div>
         <p className="mt-2 text-sm">Da {selectedFuel.previous_km_at_fuel.toLocaleString("it-IT")} a {selectedFuel.km_at_fuel.toLocaleString("it-IT")} km: {decimal.format(selectedFuel.liters)} L riforniti{selectedFuel.calculation_available ? ", " + selectedFuel.distance_km.toLocaleString("it-IT") + " km percorsi, consumo di " + decimal.format(selectedFuel.liters_per_100km!) + " L/100 km e resa di " + formatKmPerLiter(selectedFuel.liters_per_100km) + "." : "."}</p>
-        {selectedFuel.anomaly && <p className="mt-2 text-sm font-medium text-rose-800">Motivo: {selectedFuel.anomaly_reason}.</p>}
+        {selectedFuel.anomaly && <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-sm font-medium text-rose-800">Motivo: {selectedFuel.anomaly_reason}.</p>
+          <a href={"/fleet-ops/fuel?edit=" + encodeURIComponent(selectedFuel.id)} className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-800">
+            Correggi questo rifornimento
+          </a>
+        </div>}
         {selectedFuel.approval_status === "pending" && <p className="mt-2 text-sm text-amber-800">Questo rifornimento è incluso nel calcolo ma deve ancora essere approvato nella sezione Rifornimenti.</p>}
       </aside>}
       {!estimates.length && <p className="mt-2 text-sm text-slate-500">Servono almeno due rifornimenti con km e litri; sono esclusi solo quelli respinti.</p>}

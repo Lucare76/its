@@ -189,6 +189,7 @@ export default function FleetFuelPage() {
   const [selectedRecord, setSelectedRecord] = useState<FuelRecord | null>(null);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [requestedEditId, setRequestedEditId] = useState<string | null>(null);
 
   const showToast = useCallback((text: string, ok: boolean) => {
     setToast({ text, ok });
@@ -250,6 +251,37 @@ export default function FleetFuelPage() {
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [load]);
+
+  useEffect(() => {
+    const editId = new URLSearchParams(window.location.search).get("edit");
+    if (!editId) return;
+    setRequestedEditId(editId);
+    setStatusFilter("all");
+  }, []);
+
+  useEffect(() => {
+    if (!requestedEditId) return;
+    const record = records.find((item) => item.id === requestedEditId);
+    if (!record) return;
+    setEditModal({
+      record,
+      form: {
+        vehicle_id: record.vehicle_id,
+        fuel_date: record.fuel_date,
+        liters: record.liters != null ? String(record.liters) : "",
+        cost: record.cost != null ? String(record.cost) : "",
+        cost_basis: "net",
+        km_at_fuel: record.km_at_fuel != null ? String(record.km_at_fuel) : "",
+        fuel_type: record.fuel_type ?? "diesel",
+        station: record.station ?? "",
+        invoice_supplier: record.invoice_supplier ?? "",
+        driver_name: record.driver_name ?? "",
+        notes: record.notes ?? "",
+      },
+    });
+    setRequestedEditId(null);
+    window.history.replaceState({}, "", window.location.pathname);
+  }, [records, requestedEditId]);
 
   const visibleRecords = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
