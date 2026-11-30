@@ -306,8 +306,8 @@ export default function FleetInventoryPage() {
                   {record.notes ? <p className="mt-2 text-sm text-slate-500">{record.notes}</p> : null}
                   <div className="mt-3 flex flex-wrap gap-2">
                     {record.quantity_ordered > 0 ? (
-                      <button type="button" disabled={saving} onClick={() => void receiveItem(record)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
-                        Arrivato ({record.quantity_ordered})
+                      <button type="button" disabled={saving} onClick={() => void receiveItem(record)} title="Quando il pezzo ordinato arriva: passa in magazzino" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                        ✓ Segna come arrivato ({record.quantity_ordered} {record.quantity_ordered === 1 ? "pezzo" : "pezzi"})
                       </button>
                     ) : null}
                     <button type="button" disabled={saving} onClick={() => startEdit(record)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
