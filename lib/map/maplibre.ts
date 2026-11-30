@@ -13,6 +13,12 @@
 import * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 
+// Il worker di MapLibre è servito da public/ (copiato da scripts/copy-maplibre-worker.mjs):
+// senza questo il browser lo cerca accanto al bundle e la mappa non si carica.
+if (typeof window !== "undefined") {
+  maplibregl.setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${maplibregl.getVersion()}`);
+}
+
 export const MAP_STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || "https://tiles.openfreemap.org/styles/liberty";
 
 /** Centro di Ischia [lng, lat]. */
