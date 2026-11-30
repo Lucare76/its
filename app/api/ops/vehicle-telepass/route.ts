@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
@@ -180,7 +181,7 @@ export async function POST(request: NextRequest) {
     if (!isAllowedInvoiceType(String(data.content_type))) {
       return NextResponse.json({ error: "Formato non supportato: carica un PDF o una foto (JPG, PNG, WEBP)." }, { status: 400 });
     }
-    if (Number(data.size) > TELEPASS_INVOICE_MAX_BYTES) return NextResponse.json({ error: "File troppo grande (massimo 10 MB)." }, { status: 400 });
+    if (Number(data.size) > TELEPASS_INVOICE_MAX_BYTES) return NextResponse.json({ error: `File troppo grande (massimo ${VEHICLE_DOCUMENT_MAX_MB} MB).` }, { status: 400 });
     const invoice = await loadInvoice(String(data.id));
     if (!invoice) return NextResponse.json({ error: "Fattura non trovata." }, { status: 404 });
     const { data: signed, error } = await storage.createSignedUploadUrl(telepassInvoicePath(tenantId, invoice.id, String(data.file_name)));

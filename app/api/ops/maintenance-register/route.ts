@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { maintenanceRecordSchema } from "@/lib/server/fleet-schemas";
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Formato non supportato: carica un PDF o una foto (JPG, PNG, WEBP)." }, { status: 400 });
       }
       if (parsed.data.size > MAINTENANCE_INVOICE_MAX_BYTES) {
-        return NextResponse.json({ error: "File troppo grande (massimo 10 MB)." }, { status: 400 });
+        return NextResponse.json({ error: `File troppo grande (massimo ${VEHICLE_DOCUMENT_MAX_MB} MB).` }, { status: 400 });
       }
       if (!(await loadRecord(auth, parsed.data.id))) return NextResponse.json({ error: "Manutenzione non trovata." }, { status: 404 });
       const path = maintenanceInvoicePath(tenantId, parsed.data.id, parsed.data.file_name);

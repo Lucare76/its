@@ -111,7 +111,7 @@ describe("allegato fattura", () => {
 
   it.each([
     ["formato non ammesso", { content_type: "image/heic" }],
-    ["file oltre 10 MB", { size: 10 * 1024 * 1024 + 1 }],
+    ["file oltre 25 MB", { size: 25 * 1024 * 1024 + 1 }],
   ])("rifiuta %s", async (_label, change) => {
     const res = await post({ action: "invoice_upload_url", data: { id: ID, file_name: "f.pdf", content_type: "application/pdf", size: 1000, ...change } });
     expect(res.status).toBe(400);
