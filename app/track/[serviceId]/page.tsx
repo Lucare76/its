@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
+import type { MapLibreMap, maplibregl as MapLibreNamespace } from "@/lib/map/maplibre";
 import { supabase } from "@/lib/supabase/client";
 
 type DriverPosition = { lat: number; lng: number; ts: number };
@@ -13,38 +13,41 @@ export default function TrackPage({ params }: { params: { serviceId: string } })
   const [connected, setConnected] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const markerRef = useRef<L.Marker | null>(null);
-  const mapInstanceRef = useRef<L.Map | null>(null);
+  const markerRef = useRef<InstanceType<typeof MapLibreNamespace.Marker> | null>(null);
+  const mapInstanceRef = useRef<MapLibreMap | null>(null);
+  const [mapReady, setMapReady] = useState(false);
 
-  /* ---- map init */
+  /* ---- map init (MapLibre solo nel browser) */
   useEffect(() => {
     if (!mapRef.current || mapInstanceRef.current) return;
-    const map = L.map(mapRef.current, {
-      center: [40.7448, 13.9470],
-      zoom: 13,
-      zoomControl: true,
+    const container = mapRef.current;
+    let disposed = false;
+    void import("@/lib/map/maplibre").then(({ createMap, maplibregl }) => {
+      if (disposed) return;
+      const map = createMap({ container, center: [13.947, 40.7448], zoom: 13 });
+      const dot = document.createElement("div");
+      dot.style.cssText = "background:#4f46e5;width:22px;height:22px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);";
+      markerRef.current = new maplibregl.Marker({ element: dot }).setLngLat([13.947, 40.7448]);
+      mapInstanceRef.current = map;
+      setMapReady(true);
     });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "© OpenStreetMap contributors",
-      maxZoom: 19,
-    }).addTo(map);
-    const icon = L.divIcon({
-      html: `<div style="background:#4f46e5;width:22px;height:22px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);"></div>`,
-      className: "",
-      iconSize: [22, 22],
-      iconAnchor: [11, 11],
-    });
-    markerRef.current = L.marker([40.7448, 13.9470], { icon, opacity: 0 }).addTo(map);
-    mapInstanceRef.current = map;
+    return () => {
+      disposed = true;
+      markerRef.current?.remove();
+      mapInstanceRef.current?.remove();
+      markerRef.current = null;
+      mapInstanceRef.current = null;
+    };
   }, []);
 
   /* ---- move marker on position update */
   useEffect(() => {
-    if (!position || !mapInstanceRef.current || !markerRef.current) return;
-    const ll: L.LatLngTuple = [position.lat, position.lng];
-    markerRef.current.setLatLng(ll).setOpacity(1);
-    mapInstanceRef.current.setView(ll, mapInstanceRef.current.getZoom());
-  }, [position]);
+    const map = mapInstanceRef.current;
+    const marker = markerRef.current;
+    if (!position || !map || !marker) return;
+    marker.setLngLat([position.lng, position.lat]).addTo(map);
+    map.easeTo({ center: [position.lng, position.lat], duration: 400 });
+  }, [position, mapReady]);
 
   /* ---- Realtime presence subscription */
   useEffect(() => {
