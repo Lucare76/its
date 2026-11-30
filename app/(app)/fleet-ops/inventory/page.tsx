@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { hasSupabaseEnv, supabase } from "@/lib/supabase/client";
+import { deriveSparePartStatus, SPARE_PART_STATUS_LABEL } from "@/lib/spare-part-status";
 
 type VehicleOption = { id: string; label: string; plate?: string | null };
 type InventoryRecord = {
@@ -39,7 +40,6 @@ const EMPTY_FORM = {
   unit_cost: "",
   quantity_on_hand: "0",
   quantity_ordered: "0",
-  status: "available" as "available" | "ordered" | "out_of_stock",
   notes: "",
 };
 
@@ -56,6 +56,8 @@ export default function FleetInventoryPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const formStatus = deriveSparePartStatus(Number(form.quantity_on_hand || 0), Number(form.quantity_ordered || 0));
 
   const showToast = useCallback((text: string, ok: boolean) => {
     setToast({ text, ok });
@@ -113,6 +115,59 @@ export default function FleetInventoryPage() {
     lowAttention: visibleRecords.filter((record) => record.status === "out_of_stock" || (record.quantity_on_hand <= 0 && record.quantity_ordered <= 0)).length,
   }), [records, visibleRecords]);
 
+  async function postAction(payload: Record<string, unknown>, success: string) {
+    const token = await accessToken();
+    if (!token) return false;
+    setSaving(true);
+    const res = await fetch("/api/ops/spare-parts-inventory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+    setSaving(false);
+    if (!res.ok || !json?.ok) {
+      showToast(json?.error ?? "Operazione non riuscita.", false);
+      return false;
+    }
+    showToast(success, true);
+    void load();
+    return true;
+  }
+
+  function startEdit(record: InventoryRecord) {
+    setEditingId(record.id);
+    setForm({
+      vehicle_id: record.vehicle_id ?? "",
+      part_name: record.part_name,
+      part_code: record.part_code ?? "",
+      supplier: record.supplier ?? "",
+      ordered_from: record.ordered_from ?? "",
+      ordered_by_name: record.ordered_by_name ?? "",
+      order_date: record.order_date ?? "",
+      unit_cost: record.unit_cost != null ? String(record.unit_cost) : "",
+      quantity_on_hand: String(record.quantity_on_hand),
+      quantity_ordered: String(record.quantity_ordered),
+      notes: record.notes ?? "",
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+  }
+
+  async function receiveItem(record: InventoryRecord) {
+    if (!window.confirm(`Segnare come arrivati ${record.quantity_ordered} pezzi di "${record.part_name}"? Passano in magazzino.`)) return;
+    await postAction({ action: "receive", id: record.id }, "Pezzi arrivati: giacenza aggiornata.");
+  }
+
+  async function deleteItem(record: InventoryRecord) {
+    if (!window.confirm(`Eliminare "${record.part_name}" dall'inventario? Non si può annullare.`)) return;
+    const ok = await postAction({ action: "delete", id: record.id }, "Ricambio eliminato.");
+    if (ok && editingId === record.id) cancelEdit();
+  }
+
   async function createInventoryItem() {
     const token = await accessToken();
     if (!token) return;
@@ -121,8 +176,9 @@ export default function FleetInventoryPage() {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        action: "create",
+        action: editingId ? "update" : "create",
         data: {
+          ...(editingId ? { id: editingId } : {}),
           vehicle_id: form.vehicle_id || null,
           part_name: form.part_name,
           part_code: form.part_code || null,
@@ -133,7 +189,6 @@ export default function FleetInventoryPage() {
           unit_cost: form.unit_cost ? Number(form.unit_cost) : null,
           quantity_on_hand: Number(form.quantity_on_hand || 0),
           quantity_ordered: Number(form.quantity_ordered || 0),
-          status: form.status,
           notes: form.notes || null,
         },
       }),
@@ -145,7 +200,8 @@ export default function FleetInventoryPage() {
       return;
     }
     setForm(EMPTY_FORM);
-    showToast("Ricambio salvato.", true);
+    setEditingId(null);
+    showToast(editingId ? "Ricambio aggiornato." : "Ricambio salvato.", true);
     void load();
   }
 
@@ -248,13 +304,29 @@ export default function FleetInventoryPage() {
                     Ordinato da: {record.ordered_by_name ?? "-"} - Dove: {record.ordered_from ?? record.supplier ?? "-"}
                   </p>
                   {record.notes ? <p className="mt-2 text-sm text-slate-500">{record.notes}</p> : null}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {record.quantity_ordered > 0 ? (
+                      <button type="button" disabled={saving} onClick={() => void receiveItem(record)} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                        Arrivato ({record.quantity_ordered})
+                      </button>
+                    ) : null}
+                    <button type="button" disabled={saving} onClick={() => startEdit(record)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                      Modifica
+                    </button>
+                    <button type="button" disabled={saving} onClick={() => void deleteItem(record)} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-600 hover:underline">
+                      Elimina
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>
           )}
         </SectionCard>
 
-        <SectionCard title="Nuovo ricambio" subtitle="Inserisci disponibilità, ordine o esaurimento.">
+        <SectionCard
+          title={editingId ? "Modifica ricambio" : "Nuovo ricambio"}
+          subtitle="Lo stato si calcola dalle quantità: in magazzino → Disponibile, solo ordinati → Ordinato, nessuno → Esaurito."
+        >
           <div className="grid gap-3">
             <label className="text-xs font-semibold text-slate-500">
               Nome pezzo
@@ -272,14 +344,14 @@ export default function FleetInventoryPage() {
               </select>
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-semibold text-slate-500">
-                Stato
-                <select className="input-saas mt-1 w-full" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as "available" | "ordered" | "out_of_stock" }))}>
-                  <option value="available">Disponibile</option>
-                  <option value="ordered">Ordinato</option>
-                  <option value="out_of_stock">Esaurito</option>
-                </select>
-              </label>
+              <div className="text-xs font-semibold text-slate-500">
+                Stato (automatico)
+                <p className={`mt-1 flex h-10 items-center rounded-lg border px-3 text-sm ${
+                  formStatus === "available" ? "border-emerald-200 bg-emerald-50 text-emerald-700" :
+                  formStatus === "ordered" ? "border-amber-200 bg-amber-50 text-amber-700" :
+                  "border-rose-200 bg-rose-50 text-rose-700"
+                }`}>{SPARE_PART_STATUS_LABEL[formStatus]}</p>
+              </div>
               <label className="text-xs font-semibold text-slate-500">
                 Data ordine
                 <DateInput className="input-saas mt-1 w-full" value={form.order_date} onChange={(iso) => setForm((current) => ({ ...current, order_date: iso }))} />
@@ -314,8 +386,11 @@ export default function FleetInventoryPage() {
               <textarea className="input-saas mt-1 w-full resize-none" rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
             </label>
             <button type="button" disabled={saving || !form.part_name.trim()} onClick={() => void createInventoryItem()} className="btn-primary py-2 text-sm disabled:opacity-50">
-              {saving ? "Salvataggio..." : "Salva ricambio"}
+              {saving ? "Salvataggio..." : editingId ? "Salva modifiche" : "Salva ricambio"}
             </button>
+            {editingId ? (
+              <button type="button" disabled={saving} onClick={cancelEdit} className="btn-secondary py-2 text-sm">Annulla modifica</button>
+            ) : null}
           </div>
         </SectionCard>
       </div>
