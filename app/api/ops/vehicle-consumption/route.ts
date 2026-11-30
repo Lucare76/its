@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   const vehicle = vehicles?.[0];
   if (!vehicle) return NextResponse.json({ error: "Mezzo non trovato." }, { status: 404 });
   const { data: fills, error: fillsError } = await auth.admin.from("vehicle_fuel")
-    .select("id, fuel_date, km_at_fuel, liters").eq("tenant_id", tenantId).eq("vehicle_id", vehicleId)
+    .select("id, fuel_date, km_at_fuel, liters, cost, gross_cost, driver_name").eq("tenant_id", tenantId).eq("vehicle_id", vehicleId)
     .eq("approval_status", "approved").order("fuel_date", { ascending: false }).limit(250);
   if (fillsError) return NextResponse.json({ error: fillsError.message }, { status: 500 });
   return NextResponse.json({ vehicle, estimates: estimateConsumption(fills ?? [], vehicle.consumption_min_l_per_100km, vehicle.consumption_max_l_per_100km) });
