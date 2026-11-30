@@ -11,6 +11,9 @@ type Estimate = {
 };
 const decimal = new Intl.NumberFormat("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
+function kmPerLiter(litersPer100Km: number) {
+  return litersPer100Km > 0 ? 100 / litersPer100Km : 0;
+}
 function formatDate(value: string) {
   const parts = value.slice(0, 10).split("-");
   return parts.length === 3 ? parts[2] + "/" + parts[1] + "/" + parts[0] : value;
@@ -71,7 +74,7 @@ export default function ConsumptionPage() {
           <thead className="border-b text-slate-600"><tr>
             <th className="pb-2 pr-3 font-medium">Data</th><th className="pb-2 pr-3 font-medium">Km da / a</th>
             <th className="pb-2 pr-3 font-medium">Percorso</th><th className="pb-2 pr-3 font-medium">Litri</th>
-            <th className="pb-2 pr-3 font-medium">Consumo</th><th className="pb-2 pr-3 font-medium">Costo</th>
+            <th className="pb-2 pr-3 font-medium">Consumo</th><th className="pb-2 pr-3 font-medium">Resa</th><th className="pb-2 pr-3 font-medium">Costo</th>
             <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 pr-3 font-medium">Pagamento</th>
             <th className="pb-2 pr-3 font-medium">Autista</th><th className="pb-2 font-medium">Stato</th>
           </tr></thead>
@@ -82,6 +85,7 @@ export default function ConsumptionPage() {
             <td className="py-3 pr-3 whitespace-nowrap">{row.distance_km.toLocaleString("it-IT")} km</td>
             <td className="py-3 pr-3 whitespace-nowrap">{decimal.format(row.liters)} L</td>
             <td className="py-3 pr-3 whitespace-nowrap font-medium">{decimal.format(row.liters_per_100km)} L/100 km</td>
+            <td className="py-3 pr-3 whitespace-nowrap font-medium">{decimal.format(kmPerLiter(row.liters_per_100km))} km/L</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.cost == null ? "—" : money.format(row.cost)}</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.unit_cost == null ? "—" : money.format(row.unit_cost)}</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.invoice_supplier || "—"}</td>
@@ -99,7 +103,7 @@ export default function ConsumptionPage() {
           <h3 className="font-semibold">Rifornimento selezionato · {formatDate(selectedFuel.fuel_date)}</h3>
           {selectedFuel.anomaly && <span className="rounded-full bg-rose-600 px-2 py-1 text-xs font-semibold text-white">Da verificare</span>}
         </div>
-        <p className="mt-2 text-sm">Da {selectedFuel.previous_km_at_fuel.toLocaleString("it-IT")} a {selectedFuel.km_at_fuel.toLocaleString("it-IT")} km: {selectedFuel.distance_km.toLocaleString("it-IT")} km percorsi, {decimal.format(selectedFuel.liters)} L riforniti e consumo di {decimal.format(selectedFuel.liters_per_100km)} L/100 km.</p>
+        <p className="mt-2 text-sm">Da {selectedFuel.previous_km_at_fuel.toLocaleString("it-IT")} a {selectedFuel.km_at_fuel.toLocaleString("it-IT")} km: {selectedFuel.distance_km.toLocaleString("it-IT")} km percorsi, {decimal.format(selectedFuel.liters)} L riforniti e consumo di {decimal.format(selectedFuel.liters_per_100km)} L/100 km, cioè una resa di {decimal.format(kmPerLiter(selectedFuel.liters_per_100km))} km/L.</p>
         {selectedFuel.anomaly && <p className="mt-2 text-sm font-medium text-rose-800">Motivo: {selectedFuel.anomaly_reason}.</p>}
         {selectedFuel.approval_status === "pending" && <p className="mt-2 text-sm text-amber-800">Questo rifornimento è incluso nel calcolo ma deve ancora essere approvato nella sezione Rifornimenti.</p>}
       </aside>}
