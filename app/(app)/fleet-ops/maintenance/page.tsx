@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { VEHICLE_DOCUMENT_MAX_BYTES, VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { hasSupabaseEnv, supabase } from "@/lib/supabase/client";
 
@@ -23,7 +24,7 @@ type MaintenanceRecord = {
 };
 
 const INVOICE_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
-const INVOICE_MAX_BYTES = 10 * 1024 * 1024;
+const INVOICE_MAX_BYTES = VEHICLE_DOCUMENT_MAX_BYTES;
 const euro = (value: number) => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(value);
 
 async function accessToken() {
@@ -113,7 +114,7 @@ export default function FleetMaintenancePage() {
    *  direttamente allo storage (niente limite di 4,5 MB delle funzioni Vercel). */
   async function uploadInvoice(maintenanceId: string, file: File): Promise<boolean> {
     if (!supabase) return false;
-    if (file.size > INVOICE_MAX_BYTES) { showToast("File troppo grande (massimo 10 MB).", false); return false; }
+    if (file.size > INVOICE_MAX_BYTES) { showToast(`File troppo grande (massimo ${VEHICLE_DOCUMENT_MAX_MB} MB).`, false); return false; }
     setBusyInvoiceId(maintenanceId);
     try {
       const signed = await postAction({ action: "invoice_upload_url",
@@ -413,7 +414,7 @@ export default function FleetMaintenancePage() {
               <textarea className="input-saas mt-1 w-full resize-none" rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
             </label>
             <label className="text-xs font-semibold text-slate-500">
-              Fattura (facoltativa, PDF o foto, max 10 MB)
+              Fattura (facoltativa, PDF o foto, max {VEHICLE_DOCUMENT_MAX_MB} MB)
               <input key={formKey} className="input-saas mt-1 w-full" type="file" accept={INVOICE_ACCEPT}
                 onChange={(event) => setNewInvoiceFile(event.target.files?.[0] ?? null)} />
             </label>

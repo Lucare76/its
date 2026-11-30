@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { VEHICLE_DOCUMENT_MAX_BYTES, VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import { supabase, getToken } from "@/lib/supabase/client";
 import { DateInput } from "@/components/ui";
 
@@ -14,7 +15,7 @@ type Card = { id: string; label: string; last_four: string | null; supplier: str
 type CardHistory = { id: string; card_id: string; assigned_at: string; returned_at: string | null };
 type VehicleRef = { id: string; label: string | null; plate: string | null };
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = VEHICLE_DOCUMENT_MAX_BYTES;
 const today = () => new Date().toISOString().slice(0, 10);
 const fmtDate = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("it-IT") : "—");
 const fmtMoney = (value: number | null) => (value == null ? "—" : Number(value).toLocaleString("it-IT", { style: "currency", currency: "EUR" }));
@@ -85,7 +86,7 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
 
   async function uploadFile(invoiceId: string, file: File): Promise<boolean> {
     if (!supabase) return false;
-    if (file.size > MAX_BYTES) { onMessage("File troppo grande (massimo 10 MB).", false); return false; }
+    if (file.size > MAX_BYTES) { onMessage(`File troppo grande (massimo ${VEHICLE_DOCUMENT_MAX_MB} MB).`, false); return false; }
     const signed = await call("invoice_upload_url", { id: invoiceId, file_name: file.name, content_type: file.type || "application/octet-stream", size: file.size });
     if (!signed.ok) { onMessage(String(signed.json.error ?? "Caricamento non disponibile."), false); return false; }
     const path = String(signed.json.path);
@@ -256,7 +257,7 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
               {devices.map((d) => <option key={d.id} value={d.id}>{d.device_code}{d.removed_on ? " (tolto)" : ""}</option>)}
             </select>
           </label>
-          <label className={`${label} sm:col-span-2 lg:col-span-3`}>File fattura (PDF o foto, max 10 MB)
+          <label className={`${label} sm:col-span-2 lg:col-span-3`}>File fattura (PDF o foto, max {VEHICLE_DOCUMENT_MAX_MB} MB)
             <input className={input} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setInvoiceFile(e.target.files?.[0] ?? null)} />
           </label>
           <label className={`${label} sm:col-span-1 lg:col-span-2`}>Nota

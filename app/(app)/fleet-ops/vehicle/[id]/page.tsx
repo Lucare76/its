@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
+import { VEHICLE_DOCUMENT_MAX_BYTES, VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import { supabase, getToken } from "@/lib/supabase/client";
 import { getClientSessionContext } from "@/lib/supabase/client-session";
 import Link from "next/link";
@@ -331,7 +332,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
     if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
       showMsg("Solo PDF o immagini consentiti", false); return;
     }
-    if (file.size > 10 * 1024 * 1024) { showMsg("File troppo grande (max 10 MB)", false); return; }
+    if (file.size > VEHICLE_DOCUMENT_MAX_BYTES) { showMsg(`File troppo grande (max ${VEHICLE_DOCUMENT_MAX_MB} MB)`, false); return; }
     const isRetro = side === "retro";
     if (isRetro) setUploadingLibrettoBack(true); else setUploadingLibretto(true);
     const ts = Date.now();
@@ -383,7 +384,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
 
   async function handleDocUpload(file: File, title: string, notes: string) {
     if (!supabase) return;
-    if (file.size > 10 * 1024 * 1024) { showMsg("File troppo grande (max 10 MB)", false); return; }
+    if (file.size > VEHICLE_DOCUMENT_MAX_BYTES) { showMsg(`File troppo grande (max ${VEHICLE_DOCUMENT_MAX_MB} MB)`, false); return; }
     setUploadingDoc(true);
     const ts = Date.now();
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -592,7 +593,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
         <div className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h3 className="text-sm font-bold text-slate-700 mb-1">Libretto di circolazione</h3>
-            <p className="text-xs text-slate-400 mb-4">PDF o foto — fronte e retro — max 10 MB ciascuno</p>
+            <p className="text-xs text-slate-400 mb-4">PDF o foto — fronte e retro — max {VEHICLE_DOCUMENT_MAX_MB} MB ciascuno</p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* Fronte */}
@@ -621,7 +622,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-700">Documenti aggiuntivi</h3>
-                <p className="text-xs text-slate-400 mt-0.5">PDF, immagini, Word — max 10 MB ciascuno</p>
+                <p className="text-xs text-slate-400 mt-0.5">PDF o immagini (JPG, PNG, WEBP) — max {VEHICLE_DOCUMENT_MAX_MB} MB ciascuno</p>
               </div>
               {!showDocForm && (
                 <button
@@ -660,7 +661,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
                     {uploadingDoc ? "Caricamento..." : "Seleziona file"}
                     <input
                       type="file"
-                      accept="application/pdf,image/*,.doc,.docx"
+                      accept="application/pdf,image/jpeg,image/png,image/webp"
                       className="hidden"
                       disabled={!newDocTitle.trim() || uploadingDoc}
                       onChange={(e) => {

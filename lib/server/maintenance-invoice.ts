@@ -4,8 +4,10 @@
  * Il vincolo vehicle_maintenance_invoice_document_check (migrazione 0303)
  * impone lo stesso prefisso anche nel database.
  */
+import { VEHICLE_DOCUMENT_MAX_BYTES } from "@/lib/vehicle-document-limits";
+
 export const MAINTENANCE_INVOICE_BUCKET = "vehicle-documents";
-export const MAINTENANCE_INVOICE_MAX_BYTES = 10 * 1024 * 1024;
+export const MAINTENANCE_INVOICE_MAX_BYTES = VEHICLE_DOCUMENT_MAX_BYTES;
 
 // Gli stessi formati accettati dal bucket (migrazione 0160).
 const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
