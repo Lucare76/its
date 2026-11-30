@@ -10287,10 +10287,11 @@ export type Database = {
           reimbursed_at: string | null
           reimbursed_by: string | null
           reimbursement_note: string | null
+          rental_plate: string | null
           station: string | null
           submitted_via_qr: boolean
           tenant_id: string
-          vehicle_id: string
+          vehicle_id: string | null
         }
         Insert: {
           approval_status?: string
@@ -10314,10 +10315,11 @@ export type Database = {
           reimbursed_at?: string | null
           reimbursed_by?: string | null
           reimbursement_note?: string | null
+          rental_plate?: string | null
           station?: string | null
           submitted_via_qr?: boolean
           tenant_id: string
-          vehicle_id: string
+          vehicle_id?: string | null
         }
         Update: {
           approval_status?: string
@@ -10341,10 +10343,11 @@ export type Database = {
           reimbursed_at?: string | null
           reimbursed_by?: string | null
           reimbursement_note?: string | null
+          rental_plate?: string | null
           station?: string | null
           submitted_via_qr?: boolean
           tenant_id?: string
-          vehicle_id?: string
+          vehicle_id?: string | null
         }
         Relationships: [
           {
