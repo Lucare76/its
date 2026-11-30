@@ -741,7 +741,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                 </p>
                 {fuelSupplier === "CONTANTI" && (
                   <p style={{ color: "#fbbf24", fontSize: 13, marginTop: 6 }}>
-                    Conserva lo scontrino e consegnalo in ufficio: serve per il rimborso. L&apos;importo è obbligatorio.
+                    Conserva lo scontrino e consegnalo in ufficio. L&apos;importo è obbligatorio.
                   </p>
                 )}
               </div>

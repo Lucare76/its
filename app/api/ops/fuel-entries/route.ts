@@ -306,8 +306,6 @@ export async function POST(request: NextRequest) {
       .eq("tenant_id", auth.membership.tenant_id).eq("id", parsed.id).maybeSingle();
     if (originalError) return NextResponse.json({ error: originalError.message }, { status: 500 });
     if (!original) return NextResponse.json({ error: "Rifornimento non trovato." }, { status: 404 });
-    if (original.reimbursed_at && parsed.invoice_supplier !== "CONTANTI")
-      return NextResponse.json({ error: "Rifornimento pagato dall'autista già rimborsato: un admin deve prima annullare il rimborso." }, { status: 409 });
     if (parsed.cost_input === "gross" && parsed.invoice_supplier !== "UTA")
       return NextResponse.json({ error: "Importo IVA inclusa consentito solo per la carta UTA." }, { status: 400 });
     const { data: vehicle } = await auth.admin.from("vehicles").select("id")
