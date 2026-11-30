@@ -8,6 +8,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { buildGpsVehicleMatcher } from "@/lib/server/gps-vehicle-match";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { fetchRadiusVehiclePosition } from "@/lib/server/radius-adapter";
 
@@ -33,19 +34,18 @@ export async function GET(
     return NextResponse.json({ ok: false, error: "ID veicolo mancante." }, { status: 400 });
   }
 
-  // Cerca il mapping PMS per questo radius_vehicle_id
-  const { data: pmsVehicle } = await auth.admin
-    .from("vehicles")
-    .select("id, label")
-    .eq("tenant_id", tenantId)
-    .eq("radius_vehicle_id", vehicleId)
-    .maybeSingle();
-
   try {
     const position = await fetchRadiusVehiclePosition(vehicleId);
     if (!position) {
       return NextResponse.json({ ok: false, error: "Veicolo non trovato su Radius." }, { status: 404 });
     }
+    // Mezzo del gestionale: per id Radius o per targa
+    const { data: tenantVehicles } = await auth.admin
+      .from("vehicles")
+      .select("id, label, plate, active, radius_vehicle_id")
+      .eq("tenant_id", tenantId);
+    type Row = { id: string; label: string; plate: string | null; active: boolean | null; radius_vehicle_id: string | null };
+    const pmsVehicle = buildGpsVehicleMatcher((tenantVehicles ?? []) as Row[])(position);
     return NextResponse.json({
       ok: true,
       position,

@@ -13,6 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { buildGpsVehicleMatcher } from "@/lib/server/gps-vehicle-match";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { fetchRadiusAllPositions } from "@/lib/server/radius-adapter";
 import type { GpsLiveEntry } from "@/lib/types";
@@ -31,12 +32,11 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Carica mezzi del PMS che hanno un radius_vehicle_id impostato
+  // Mezzi del gestionale: abbinati per id Radius o per targa
   const { data: pmsVehicles, error: pmsError } = await auth.admin
     .from("vehicles")
-    .select("id, label, radius_vehicle_id")
-    .eq("tenant_id", tenantId)
-    .not("radius_vehicle_id", "is", null);
+    .select("id, label, plate, active, radius_vehicle_id")
+    .eq("tenant_id", tenantId);
 
   if (pmsError) {
     return NextResponse.json(
@@ -45,11 +45,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Mappa radius_vehicle_id → record PMS
-  type PmsVehicle = { id: string; label: string; radius_vehicle_id: string };
-  const pmsByRadiusId = new Map<string, PmsVehicle>(
-    ((pmsVehicles ?? []) as PmsVehicle[]).map((v) => [v.radius_vehicle_id, v])
-  );
+  type PmsVehicle = { id: string; label: string; plate: string | null; active: boolean | null; radius_vehicle_id: string | null };
+  const matchVehicle = buildGpsVehicleMatcher((pmsVehicles ?? []) as PmsVehicle[]);
 
   // Recupera posizioni live da Radius
   let radiusPositions;
@@ -68,9 +65,9 @@ export async function GET(request: NextRequest) {
   const mappedOnly = searchParams.get("mappedOnly") === "true";
 
   const entries: GpsLiveEntry[] = radiusPositions
-    .filter((pos) => !mappedOnly || pmsByRadiusId.has(pos.radius_vehicle_id))
+    .filter((pos) => !mappedOnly || matchVehicle(pos) !== null)
     .map((pos) => {
-      const pms = pmsByRadiusId.get(pos.radius_vehicle_id);
+      const pms = matchVehicle(pos);
       return {
         ...pos,
         pms_vehicle_id: pms?.id ?? null,

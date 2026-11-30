@@ -113,13 +113,15 @@ export async function POST(request: NextRequest) {
       if (assignment?.vehicle_id) {
         const { data: vehicle } = await admin
           .from("vehicles")
-          .select("radius_vehicle_id")
+          .select("id, plate, radius_vehicle_id")
           .eq("id", assignment.vehicle_id)
+          .eq("tenant_id", tenantId)
           .maybeSingle();
 
-        if (vehicle?.radius_vehicle_id) {
-          const { fetchRadiusVehiclePosition } = await import("@/lib/server/radius-adapter");
-          const pos = await fetchRadiusVehiclePosition(vehicle.radius_vehicle_id);
+        if (vehicle && (vehicle.radius_vehicle_id || vehicle.plate)) {
+          const { fetchRadiusAllPositions } = await import("@/lib/server/radius-adapter");
+          const { findPositionForVehicle } = await import("@/lib/server/gps-vehicle-match");
+          const pos = findPositionForVehicle(await fetchRadiusAllPositions(), vehicle);
           if (pos && pos.lat && pos.lng) {
             gpsLat = pos.lat;
             gpsLng = pos.lng;
