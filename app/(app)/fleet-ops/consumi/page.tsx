@@ -5,28 +5,34 @@ import { getToken } from "@/lib/supabase/client";
 
 type Vehicle = { id: string; label: string; plate: string | null; consumption_min_l_per_100km: number | null; consumption_max_l_per_100km: number | null };
 type Estimate = {
-  id: string; fuel_date: string; distance_km: number; liters_per_100km: number; anomaly: boolean;
+  id: string; fuel_date: string; distance_km: number; liters_per_100km: number; anomaly: boolean; anomaly_reason: string | null;
   previous_km_at_fuel: number; km_at_fuel: number; liters: number; cost: number | null; unit_cost: number | null; driver_name: string | null;
+  approval_status: "pending" | "approved" | "rejected"; invoice_supplier: string | null;
 };
 const decimal = new Intl.NumberFormat("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
+function formatDate(value: string) {
+  const parts = value.slice(0, 10).split("-");
+  return parts.length === 3 ? parts[2] + "/" + parts[1] + "/" + parts[0] : value;
+}
 
 export default function ConsumptionPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [selected, setSelected] = useState<Vehicle | null>(null);
   const [estimates, setEstimates] = useState<Estimate[]>([]);
+  const [selectedFuel, setSelectedFuel] = useState<Estimate | null>(null);
   const [min, setMin] = useState(""); const [max, setMax] = useState("");
   const [message, setMessage] = useState("");
   const fetchData = useCallback(async (id?: string) => {
     const token = await getToken(); if (!token) return;
-    const response = await fetch(`/api/ops/vehicle-consumption${id ? `?vehicle_id=${encodeURIComponent(id)}` : ""}`,
-      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const url = id ? "/api/ops/vehicle-consumption?vehicle_id=" + encodeURIComponent(id) : "/api/ops/vehicle-consumption";
+    const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
     const data = await response.json();
     if (!response.ok) return setMessage(data.error ?? "Dati non disponibili.");
     if (!id) setVehicles(data.vehicles);
     else {
-      setSelected(data.vehicle); setEstimates(data.estimates);
+      setSelected(data.vehicle); setEstimates(data.estimates); setSelectedFuel(null);
       setMin(String(data.vehicle.consumption_min_l_per_100km ?? "")); setMax(String(data.vehicle.consumption_max_l_per_100km ?? ""));
     }
   }, []);
@@ -35,7 +41,7 @@ export default function ConsumptionPage() {
   async function save() {
     const token = await getToken(); if (!token) return;
     const response = await fetch("/api/ops/vehicle-consumption", { method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({ vehicle_id: selectedId, min: min ? Number(min.replace(",", ".")) : null,
         max: max ? Number(max.replace(",", ".")) : null }) });
     const data = await response.json(); setMessage(response.ok ? "Intervallo aggiornato." : data.error ?? "Salvataggio fallito.");
@@ -44,7 +50,7 @@ export default function ConsumptionPage() {
   return <main className="mx-auto max-w-6xl space-y-5 p-5">
     <a href="/fleet-ops/fuel" className="text-sm text-blue-700 underline">← Rifornimenti</a>
     <h1 className="text-2xl font-bold">Intervalli di consumo per mezzo</h1>
-    <p className="text-sm text-slate-600">Stima da due rifornimenti consecutivi con chilometraggio. È indicativa: un pieno parziale può alterarla.</p>
+    <p className="text-sm text-slate-600">Sono inclusi anche i rifornimenti con carta UTA in attesa di approvazione. Quelli respinti restano esclusi.</p>
     <select className="input-saas w-full max-w-3xl" value={selectedId} onChange={e => setSelectedId(e.target.value)}><option value="">Seleziona mezzo</option>
       {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label} {vehicle.plate}</option>)}
     </select>
@@ -59,28 +65,45 @@ export default function ConsumptionPage() {
     {message && <p role="status" className="text-sm text-amber-800">{message}</p>}
     {selected && <section className="rounded-xl border bg-white p-4">
       <h2 className="font-semibold">Stime dai rifornimenti</h2>
-      <p className="mt-1 text-sm text-slate-600">Ogni riga usa i litri del rifornimento finale e i km percorsi dal rifornimento precedente.</p>
+      <p className="mt-1 text-sm text-slate-600">Clicca una riga per selezionare il singolo rifornimento. I valori anomali sono evidenziati e spiegati.</p>
       {estimates.length > 0 && <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <table className="w-full min-w-[1050px] text-left text-sm">
           <thead className="border-b text-slate-600"><tr>
             <th className="pb-2 pr-3 font-medium">Data</th><th className="pb-2 pr-3 font-medium">Km da / a</th>
             <th className="pb-2 pr-3 font-medium">Percorso</th><th className="pb-2 pr-3 font-medium">Litri</th>
             <th className="pb-2 pr-3 font-medium">Consumo</th><th className="pb-2 pr-3 font-medium">Costo</th>
-            <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 font-medium">Autista</th>
+            <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 pr-3 font-medium">Pagamento</th>
+            <th className="pb-2 pr-3 font-medium">Autista</th><th className="pb-2 font-medium">Stato</th>
           </tr></thead>
-          <tbody>{estimates.map(row => <tr key={row.id} className={`border-b last:border-0 ${row.anomaly ? "bg-rose-50 text-rose-800" : ""}`}>
-            <td className="py-3 pr-3 whitespace-nowrap">{row.fuel_date}</td>
+          <tbody>{estimates.map(row => <tr key={row.id} onClick={() => setSelectedFuel(row)}
+            className={row.anomaly ? "cursor-pointer border-b bg-rose-50 text-rose-900" : selectedFuel?.id === row.id ? "cursor-pointer border-b bg-blue-50 ring-2 ring-inset ring-blue-500" : "cursor-pointer border-b hover:bg-slate-50"}>
+            <td className="py-3 pr-3 whitespace-nowrap font-medium">{formatDate(row.fuel_date)}</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.previous_km_at_fuel.toLocaleString("it-IT")} → {row.km_at_fuel.toLocaleString("it-IT")}</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.distance_km.toLocaleString("it-IT")} km</td>
             <td className="py-3 pr-3 whitespace-nowrap">{decimal.format(row.liters)} L</td>
-            <td className="py-3 pr-3 whitespace-nowrap font-medium">{decimal.format(row.liters_per_100km)} L/100 km {row.anomaly ? "· fuori intervallo" : ""}</td>
+            <td className="py-3 pr-3 whitespace-nowrap font-medium">{decimal.format(row.liters_per_100km)} L/100 km</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.cost == null ? "—" : money.format(row.cost)}</td>
             <td className="py-3 pr-3 whitespace-nowrap">{row.unit_cost == null ? "—" : money.format(row.unit_cost)}</td>
-            <td className="py-3">{row.driver_name || "—"}</td>
+            <td className="py-3 pr-3 whitespace-nowrap">{row.invoice_supplier || "—"}</td>
+            <td className="py-3 pr-3">{row.driver_name || "—"}</td>
+            <td className="py-3 whitespace-nowrap">{row.anomaly
+              ? <span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800">Anomalia</span>
+              : row.approval_status === "pending"
+                ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Da approvare</span>
+                : <span className="text-slate-500">Regolare</span>}</td>
           </tr>)}</tbody>
         </table>
       </div>}
-      {!estimates.length && <p className="mt-2 text-sm text-slate-500">Servono almeno due rifornimenti approvati con km e litri.</p>}
+      {selectedFuel && <aside className={selectedFuel.anomaly ? "mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4" : "mt-4 rounded-lg border bg-slate-50 p-4"}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">Rifornimento selezionato · {formatDate(selectedFuel.fuel_date)}</h3>
+          {selectedFuel.anomaly && <span className="rounded-full bg-rose-600 px-2 py-1 text-xs font-semibold text-white">Da verificare</span>}
+        </div>
+        <p className="mt-2 text-sm">Da {selectedFuel.previous_km_at_fuel.toLocaleString("it-IT")} a {selectedFuel.km_at_fuel.toLocaleString("it-IT")} km: {selectedFuel.distance_km.toLocaleString("it-IT")} km percorsi, {decimal.format(selectedFuel.liters)} L riforniti e consumo di {decimal.format(selectedFuel.liters_per_100km)} L/100 km.</p>
+        {selectedFuel.anomaly && <p className="mt-2 text-sm font-medium text-rose-800">Motivo: {selectedFuel.anomaly_reason}.</p>}
+        {selectedFuel.approval_status === "pending" && <p className="mt-2 text-sm text-amber-800">Questo rifornimento è incluso nel calcolo ma deve ancora essere approvato nella sezione Rifornimenti.</p>}
+      </aside>}
+      {!estimates.length && <p className="mt-2 text-sm text-slate-500">Servono almeno due rifornimenti con km e litri; sono esclusi solo quelli respinti.</p>}
     </section>}
   </main>;
 }
