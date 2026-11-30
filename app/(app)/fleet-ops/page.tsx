@@ -133,6 +133,12 @@ const EMPTY_FORM = {
   license_number: "",
 };
 
+function formatItalianDate(value: string | null | undefined) {
+  if (!value) return null;
+  const parts = value.slice(0, 10).split("-");
+  return parts.length === 3 ? parts[2] + "/" + parts[1] + "/" + parts[0] : value;
+}
+
 function expiryStatus(dateStr: string | null | undefined): "ok" | "soon" | "expired" | "none" {
   if (!dateStr) return "none";
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -502,6 +508,8 @@ export default function FleetOpsPage() {
                 {filteredVehicles.map((vehicle) => {
                   const isSelected = vehicle.id === selectedVehicleId;
                   const isBlocked = Boolean(vehicle.is_blocked_manual || vehicle.blocked_until);
+                  const blockReason = vehicle.blocked_reason?.trim() || "Motivo non indicato";
+                  const blockUntil = formatItalianDate(vehicle.blocked_until);
                   const hasGps = Boolean(vehicle.radius_vehicle_id);
                   const today = new Date().toISOString().slice(0, 10);
                   const todayCommitment = commitments.find((c) => c.vehicle_id === vehicle.id && c.commitment_date === today);
@@ -513,6 +521,7 @@ export default function FleetOpsPage() {
                     >
                       <td className="px-3 py-2">
                         <span className={`block max-w-[200px] truncate font-semibold ${isSelected ? "text-blue-800" : "text-slate-800"}`} title={vehicle.label}>{vehicle.label}</span>
+                        {isBlocked && <span className="mt-1 block max-w-[320px] truncate text-[11px] font-semibold text-rose-700" title={"Motivo del blocco: " + blockReason + (blockUntil ? " · fino al " + blockUntil : "")}>⚠ {blockReason}{blockUntil ? " · fino al " + blockUntil : ""}</span>}
                         {vehicle.license_number && <span className="block font-mono text-[10px] text-slate-400">{vehicle.license_number}</span>}
                       </td>
                       <td className="px-3 py-2">
@@ -558,7 +567,7 @@ export default function FleetOpsPage() {
                       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          title={vehicle.active ? "Clicca per disattivare" : "Clicca per attivare"}
+                          title={isBlocked ? "Bloccato: " + blockReason + (blockUntil ? " · fino al " + blockUntil : "") : vehicle.active ? "Clicca per disattivare" : "Clicca per attivare"}
                           onClick={() => void post({
                             action: "toggle_vehicle_active",
                             id: vehicle.id,
