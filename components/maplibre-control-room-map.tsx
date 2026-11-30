@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import maplibregl, { type Map as MapLibreMap, type Marker } from "maplibre-gl";
 import type { GpsControlRoomEntry } from "@/lib/types";
+import { createMap, maplibregl, textPopup, type MapLibreMap } from "@/lib/map/maplibre";
 
-const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+type Marker = maplibregl.Marker;
 const DEFAULT_CENTER: [number, number] = [13.9124, 40.7395];
 
 // Perimetro operativo semplificato di Ischia con un piccolo margine costiero.
@@ -59,7 +59,10 @@ function markerElement(entry: GpsControlRoomEntry, selected: boolean) {
   root.style.height = selected ? "46px" : "36px";
   root.style.background = markerTone(entry, selected);
   root.style.boxShadow = selected ? "0 0 0 7px rgba(79,70,229,.20),0 10px 28px rgba(15,23,42,.30)" : "0 8px 22px rgba(15,23,42,.28)";
-  root.innerHTML = `<span style="font:800 ${selected ? 10 : 8}px ui-sans-serif,system-ui">${vehicleKind(entry)}</span>`;
+  const kind = document.createElement("span");
+  kind.style.font = `800 ${selected ? 10 : 8}px ui-sans-serif,system-ui`;
+  kind.textContent = vehicleKind(entry);
+  root.appendChild(kind);
   root.setAttribute("aria-label", entry.pms_label ?? entry.label);
   return root;
 }
@@ -79,16 +82,7 @@ export function MapLibreControlRoomMap({ entries, selectedId, onSelect, onFailur
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: STYLE_URL,
-      center: DEFAULT_CENTER,
-      zoom: 11.7,
-      pitch: 18,
-      bearing: 0,
-      attributionControl: {},
-    });
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    const map = createMap({ container: containerRef.current, center: DEFAULT_CENTER, zoom: 11.7 });
     map.addControl(new maplibregl.FullscreenControl(), "top-right");
     map.on("load", () => { loadedRef.current = true; });
     map.on("error", () => { if (!loadedRef.current) onFailure(); });
@@ -111,9 +105,12 @@ export function MapLibreControlRoomMap({ entries, selectedId, onSelect, onFailur
       const selected = entry.radius_vehicle_id === selectedId;
       const element = markerElement(entry, selected);
       element.onclick = () => onSelect(entry.radius_vehicle_id);
-      const popup = new maplibregl.Popup({ offset: 24, closeButton: false, maxWidth: "290px" }).setHTML(
-        `<div style="font:13px ui-sans-serif,system-ui;color:#0f172a"><strong style="font-size:14px">${entry.pms_label ?? entry.label}</strong><div style="margin-top:6px;color:#475569">${entry.driver_name ?? "Autista non assegnato"}</div><div style="margin-top:3px;color:#64748b">${entry.current_address ?? entry.current_city ?? "Posizione non disponibile"}</div></div>`
-      );
+      // Solo testo: nomi e indirizzi GPS non vengono mai interpretati come HTML.
+      const popup = textPopup([
+        { text: entry.pms_label ?? entry.label, tone: "title" },
+        { text: entry.driver_name ?? "Autista non assegnato" },
+        { text: entry.current_address ?? entry.current_city ?? "Posizione non disponibile", tone: "muted" },
+      ], { offset: 24, maxWidth: "290px" });
       return new maplibregl.Marker({ element, anchor: "center" }).setLngLat([entry.lng, entry.lat]).setPopup(popup).addTo(map);
     });
     if (mapEntries.length > 0 && !selectedId) {
