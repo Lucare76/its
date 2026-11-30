@@ -13,8 +13,13 @@ export const runtime = "nodejs";
 const driverNameSchema = z.string().trim().max(120)
   .transform((value) => value || null).nullable().optional();
 
+// Targa di un mezzo a noleggio (non in flotta): maiuscole, senza spazi né trattini.
+const rentalPlateSchema = z.string().transform((value) => value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+  .pipe(z.string().regex(/^[A-Z0-9]{4,10}$/)).nullable().optional();
+
 const createFuelSchema = z.object({
-  vehicle_id: z.string().uuid(),
+  vehicle_id: z.string().uuid().nullable().optional(),
+  rental_plate: rentalPlateSchema,
   fuel_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   liters: z.number().min(0).nullable().optional(),
   cost: z.number().min(0).nullable().optional(),
@@ -38,7 +43,8 @@ const updateFuelDocumentSchema = fuelApprovalSchema.pick({
 
 const editFuelSchema = z.object({
   id:           z.string().uuid(),
-  vehicle_id:   z.string().uuid(),
+  vehicle_id:   z.string().uuid().nullable().optional(),
+  rental_plate: rentalPlateSchema,
   fuel_date:    z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   liters:       z.number().min(0).nullable().optional(),
   cost:         z.number().min(0).nullable().optional(),
@@ -52,6 +58,14 @@ const editFuelSchema = z.object({
 });
 
 const RECORDS_LIMIT = 250;
+
+/** Mezzo della flotta oppure targa di noleggio: esattamente uno dei due. */
+function vehicleOrRental(data: { vehicle_id?: string | null; rental_plate?: string | null }) {
+  const vehicleId = data.vehicle_id ?? null;
+  const rentalPlate = data.rental_plate ?? null;
+  if ((vehicleId === null) === (rentalPlate === null)) return null;
+  return { vehicle_id: vehicleId, rental_plate: rentalPlate };
+}
 
 // Il blocco delle fatture carburante chiuse è un trigger nel database: il suo
 // messaggio è già in italiano, va solo restituito come conflitto, non come 500.
@@ -85,7 +99,7 @@ export async function GET(request: NextRequest) {
 
   let query = auth.admin
     .from("vehicle_fuel")
-    .select("id, vehicle_id, fuel_date, liters, cost, gross_cost, km_at_fuel, fuel_type, station, invoice_supplier, driver_name, notes, approval_status, fiscal_document_url, fiscal_document_name, submitted_via_qr, approved_at, created_at, reimbursed_at, reimbursed_by, reimbursement_note")
+    .select("id, vehicle_id, rental_plate, fuel_date, liters, cost, gross_cost, km_at_fuel, fuel_type, station, invoice_supplier, driver_name, notes, approval_status, fiscal_document_url, fiscal_document_name, submitted_via_qr, approved_at, created_at, reimbursed_at, reimbursed_by, reimbursement_note")
     .eq("tenant_id", auth.membership.tenant_id)
     .order("fuel_date", { ascending: false })
     .order("created_at", { ascending: false })
@@ -155,7 +169,10 @@ export async function GET(request: NextRequest) {
   const truncated = (records ?? []).length > RECORDS_LIMIT;
   const enriched = (records ?? []).slice(0, RECORDS_LIMIT).map((record) => ({
     ...record,
-    vehicle: vehicleMap.get(record.vehicle_id) ?? null,
+    // Mezzo a noleggio: nessuna scheda, si mostra "Noleggio" con la targa.
+    vehicle: record.vehicle_id
+      ? vehicleMap.get(record.vehicle_id) ?? null
+      : record.rental_plate ? { id: null, label: "Noleggio", plate: record.rental_plate, license_number: null } : null,
   }));
 
   // Totali degli APPROVATI nel periodo e mezzo scelti, indipendenti dal filtro di
@@ -270,15 +287,19 @@ export async function POST(request: NextRequest) {
 
   if (body.action === "create") {
     const parsed = createFuelSchema.parse(body.data);
-    const { data: vehicle } = await auth.admin.from("vehicles").select("id")
-      .eq("tenant_id", auth.membership.tenant_id).eq("id", parsed.vehicle_id).maybeSingle();
-    if (!vehicle) return NextResponse.json({ error: "Mezzo non disponibile per questo tenant." }, { status: 404 });
+    const target = vehicleOrRental(parsed);
+    if (!target) return NextResponse.json({ error: "Scegli un mezzo della flotta oppure indica la targa del mezzo a noleggio." }, { status: 400 });
+    if (target.vehicle_id) {
+      const { data: vehicle } = await auth.admin.from("vehicles").select("id")
+        .eq("tenant_id", auth.membership.tenant_id).eq("id", target.vehicle_id).maybeSingle();
+      if (!vehicle) return NextResponse.json({ error: "Mezzo non disponibile per questo tenant." }, { status: 404 });
+    }
     if (parsed.cost_input === "gross" && parsed.invoice_supplier !== "UTA")
       return NextResponse.json({ error: "Importo IVA inclusa consentito solo per la carta UTA." }, { status: 400 });
     const grossInput = parsed.cost_input === "gross" && parsed.cost != null;
     const { error } = await auth.admin.from("vehicle_fuel").insert({
       tenant_id: auth.membership.tenant_id,
-      vehicle_id: parsed.vehicle_id,
+      ...target,
       fuel_date: parsed.fuel_date,
       liters: parsed.liters ?? null,
       cost: grossInput ? utaNetFromGross(parsed.cost as number) : parsed.cost ?? null,
@@ -308,9 +329,13 @@ export async function POST(request: NextRequest) {
     if (!original) return NextResponse.json({ error: "Rifornimento non trovato." }, { status: 404 });
     if (parsed.cost_input === "gross" && parsed.invoice_supplier !== "UTA")
       return NextResponse.json({ error: "Importo IVA inclusa consentito solo per la carta UTA." }, { status: 400 });
-    const { data: vehicle } = await auth.admin.from("vehicles").select("id")
-      .eq("tenant_id", auth.membership.tenant_id).eq("id", parsed.vehicle_id).maybeSingle();
-    if (!vehicle) return NextResponse.json({ error: "Mezzo non disponibile per questo tenant." }, { status: 404 });
+    const editTarget = vehicleOrRental(parsed);
+    if (!editTarget) return NextResponse.json({ error: "Scegli un mezzo della flotta oppure indica la targa del mezzo a noleggio." }, { status: 400 });
+    if (editTarget.vehicle_id) {
+      const { data: vehicle } = await auth.admin.from("vehicles").select("id")
+        .eq("tenant_id", auth.membership.tenant_id).eq("id", editTarget.vehicle_id).maybeSingle();
+      if (!vehicle) return NextResponse.json({ error: "Mezzo non disponibile per questo tenant." }, { status: 404 });
+    }
     const { data: existingLink } = await (auth.admin as unknown as SupabaseClient).from("fuel_invoice_lines")
       .select("id, fuel_date, station").eq("tenant_id", auth.membership.tenant_id).eq("matched_fuel_id", parsed.id).maybeSingle();
     if (existingLink) {
@@ -325,7 +350,7 @@ export async function POST(request: NextRequest) {
     const { error } = await auth.admin
       .from("vehicle_fuel")
       .update({
-        vehicle_id: parsed.vehicle_id,
+        ...editTarget,
         fuel_date:  parsed.fuel_date,
         liters:     parsed.liters ?? null,
         cost:       parsed.cost_input === "gross" && parsed.cost != null ? utaNetFromGross(parsed.cost) : parsed.cost ?? null,

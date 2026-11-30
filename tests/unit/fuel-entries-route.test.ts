@@ -275,3 +275,23 @@ describe("fuel-entries — UTA dall'ufficio come dal QR", () => {
     expect(written("update")).toMatchObject({ invoice_supplier: "UTA", cost: 81.9672, gross_cost: 100 });
   });
 });
+
+describe("fuel-entries — mezzi a noleggio (solo targa)", () => {
+  it("crea un rifornimento con la targa del noleggio, senza mezzo", async () => {
+    const res = await post({ action: "create", data: { vehicle_id: null, rental_plate: "ab-123 cd", fuel_date: "2026-11-30", cost: 50 } });
+    expect(res.status).toBe(200);
+    expect(written("insert")).toMatchObject({ vehicle_id: null, rental_plate: "AB123CD" });
+  });
+
+  it("serve esattamente uno tra mezzo e targa di noleggio", async () => {
+    expect((await post({ action: "create", data: { fuel_date: "2026-11-30" } })).status).toBe(400);
+    expect((await post({ action: "create", data: { vehicle_id: VEHICLE_ID, rental_plate: "AB123CD", fuel_date: "2026-11-30" } })).status).toBe(400);
+  });
+
+  it("in modifica un rifornimento può passare a un mezzo a noleggio", async () => {
+    rows.vehicle_fuel = { id: FUEL_ID, submitted_via_qr: false, invoice_supplier: null };
+    const res = await post({ action: "edit", data: { id: FUEL_ID, vehicle_id: null, rental_plate: "XY987ZW", fuel_date: "2026-11-30" } });
+    expect(res.status).toBe(200);
+    expect(written("update")).toMatchObject({ vehicle_id: null, rental_plate: "XY987ZW" });
+  });
+});

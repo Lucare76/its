@@ -15,7 +15,8 @@ type VehicleOption = {
 
 type FuelRecord = {
   id: string;
-  vehicle_id: string;
+  vehicle_id: string | null;
+  rental_plate?: string | null;
   fuel_date: string;
   liters?: number | null;
   cost?: number | null;
@@ -42,6 +43,7 @@ type EditModalState = {
   record: FuelRecord;
   form: {
     vehicle_id: string;
+    rental_plate: string;
     fuel_date: string;
     liters: string;
     cost: string;
@@ -69,8 +71,20 @@ async function accessToken() {
   return data.session?.access_token ?? null;
 }
 
+/** Valore speciale della tendina "Mezzo": mezzo a noleggio, non in flotta (solo targa). */
+const RENTAL = "__noleggio__";
+const normalizePlateInput = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** Mezzo della flotta o targa di noleggio, come li vuole l'API. */
+function vehiclePayload(vehicleId: string, rentalPlate: string) {
+  return vehicleId === RENTAL
+    ? { vehicle_id: null, rental_plate: normalizePlateInput(rentalPlate) }
+    : { vehicle_id: vehicleId, rental_plate: null };
+}
+const isValidRentalPlate = (value: string) => /^[A-Z0-9]{4,10}$/.test(normalizePlateInput(value));
+
 const EMPTY_FORM = {
   vehicle_id: "",
+  rental_plate: "",
   fuel_date: new Date().toISOString().slice(0, 10),
   liters: "",
   cost: "",
@@ -257,7 +271,8 @@ export default function FleetFuelPage() {
     setEditModal({
       record,
       form: {
-        vehicle_id: record.vehicle_id,
+        vehicle_id: record.vehicle_id ?? RENTAL,
+        rental_plate: record.rental_plate ?? "",
         fuel_date: record.fuel_date,
         liters: record.liters != null ? String(record.liters) : "",
         cost: record.cost != null ? String(record.cost) : "",
@@ -323,7 +338,7 @@ export default function FleetFuelPage() {
       body: JSON.stringify({
         action: "create",
         data: {
-          vehicle_id: form.vehicle_id,
+          ...vehiclePayload(form.vehicle_id, form.rental_plate),
           fuel_date: form.fuel_date,
           liters: form.liters ? Number(form.liters) : null,
           cost: form.cost ? Number(form.cost) : null,
@@ -458,7 +473,8 @@ export default function FleetFuelPage() {
     setEditModal({
       record,
       form: {
-        vehicle_id: record.vehicle_id,
+        vehicle_id: record.vehicle_id ?? RENTAL,
+        rental_plate: record.rental_plate ?? "",
         fuel_date:  record.fuel_date,
         liters:     record.liters != null ? String(record.liters) : "",
         cost:       record.cost != null ? String(record.cost) : "",
@@ -514,7 +530,7 @@ export default function FleetFuelPage() {
         action: "edit",
         data: {
           id:         editModal.record.id,
-          vehicle_id: f.vehicle_id,
+          ...vehiclePayload(f.vehicle_id, f.rental_plate),
           fuel_date:  f.fuel_date,
           liters:     f.liters ? Number(f.liters) : null,
           cost:       f.cost ? Number(f.cost) : null,
@@ -700,8 +716,16 @@ export default function FleetFuelPage() {
                 <select className="input-saas mt-1 w-full" value={editModal.form.vehicle_id}
                   onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, vehicle_id: e.target.value } } : null)}>
                   {vehicles.map(v => <option key={v.id} value={v.id}>{v.label}{v.plate ? ` - ${v.plate}` : ""}</option>)}
+                  <option value={RENTAL}>Mezzo a noleggio (non in flotta)</option>
                 </select>
               </label>
+              {editModal.form.vehicle_id === RENTAL ? (
+                <label className="text-xs font-semibold text-slate-500">
+                  Targa del mezzo a noleggio
+                  <input className="input-saas mt-1 w-full font-mono uppercase" value={editModal.form.rental_plate} placeholder="Es. AB123CD"
+                    onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, rental_plate: e.target.value } } : null)} />
+                </label>
+              ) : null}
               <label className="text-xs font-semibold text-slate-500">
                 Data
                 <DateInput className="input-saas mt-1 w-full" value={editModal.form.fuel_date}
@@ -1050,8 +1074,17 @@ export default function FleetFuelPage() {
                     {vehicle.label}{vehicle.plate ? ` - ${vehicle.plate}` : ""}
                   </option>
                 ))}
+                <option value={RENTAL}>Mezzo a noleggio (non in flotta)</option>
               </select>
             </label>
+            {form.vehicle_id === RENTAL ? (
+              <label className="text-xs font-semibold text-slate-500">
+                Targa del mezzo a noleggio *
+                <input className="input-saas mt-1 w-full font-mono uppercase" value={form.rental_plate} placeholder="Es. AB123CD"
+                  onChange={(event) => setForm((current) => ({ ...current, rental_plate: event.target.value }))} />
+                <span className="mt-1 block font-normal text-slate-400">Il rifornimento resta registrato con la targa: non serve creare il mezzo in flotta.</span>
+              </label>
+            ) : null}
             <label className="text-xs font-semibold text-slate-500">
               Data
               <DateInput className="input-saas mt-1 w-full" value={form.fuel_date} onChange={(iso) => setForm((current) => ({ ...current, fuel_date: iso }))} />
@@ -1103,7 +1136,7 @@ export default function FleetFuelPage() {
               Note
               <textarea className="input-saas mt-1 w-full resize-none" rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
             </label>
-            <button type="button" disabled={saving || !form.vehicle_id || !form.fuel_date} onClick={() => void createManualFuelEntry()} className="btn-primary py-2 text-sm disabled:opacity-50">
+            <button type="button" disabled={saving || !form.vehicle_id || !form.fuel_date || (form.vehicle_id === RENTAL && !isValidRentalPlate(form.rental_plate))} onClick={() => void createManualFuelEntry()} className="btn-primary py-2 text-sm disabled:opacity-50">
               {saving ? "Salvataggio..." : "Salva rifornimento"}
             </button>
           </div>

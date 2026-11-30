@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getToken } from "@/lib/supabase/client";
 
-type Fuel = { id: string; vehicle_id: string; fuel_date: string; station: string; invoice_supplier: string;
+type Fuel = { id: string; vehicle_id: string | null; rental_plate?: string | null; fuel_date: string; station: string; invoice_supplier: string;
   cost: number | null; liters: number | null; km_at_fuel: number | null; fuel_type: string | null; notes: string | null };
 type CandidateRow = { row: Fuel; amountDifference: number | null; litersDifference: number | null; stationMismatch: boolean };
 type Candidate = ({ status: "candidate" } & CandidateRow) |
@@ -165,7 +165,7 @@ export default function FuelReconcilePage() {
     const res = await fetch("/api/ops/fuel-entries", { method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ action: "edit", data: {
-        id: row.id, vehicle_id: row.vehicle_id, fuel_date: row.fuel_date,
+        id: row.id, vehicle_id: row.vehicle_id, rental_plate: row.rental_plate ?? null, fuel_date: row.fuel_date,
         liters, cost, km_at_fuel: row.km_at_fuel,
         fuel_type: row.fuel_type, station: row.station, notes: row.notes,
         invoice_supplier: row.invoice_supplier,
