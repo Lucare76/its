@@ -6,17 +6,22 @@ const fill = (id: string, fuel_date: string, km_at_fuel: number, liters: number,
 });
 
 describe("stima dei consumi per mezzo", () => {
-  it("segnala il superamento della soglia del mezzo e ignora i km non progressivi", () => {
+  it("segnala il superamento della soglia e conserva i rifornimenti con km errati", () => {
     const result = estimateConsumption([
       { ...fill("second", "2026-11-02", 10200, 30, 60), driver_name: "Mario" },
       { ...fill("first", "2026-11-01", 10000, 25, 50), driver_name: "Luigi" },
       fill("mistake", "2026-11-03", 10200, 40, 80),
     ], 5, 12);
 
-    expect(result).toHaveLength(1);
+    expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({
-      id: "second", liters_per_100km: 15, anomaly: true, anomaly_reason: "sopra l'intervallo impostato",
+      id: "second", liters_per_100km: 15, calculation_available: true,
+      anomaly: true, anomaly_reason: "sopra l'intervallo impostato",
       previous_km_at_fuel: 10000, km_at_fuel: 10200, liters: 30, cost: 60, unit_cost: 2, driver_name: "Mario",
+    });
+    expect(result[1]).toMatchObject({
+      id: "mistake", calculation_available: false, liters_per_100km: null, anomaly: true,
+      anomaly_reason: expect.stringContaining("chilometraggio inferiore"),
     });
   });
 
