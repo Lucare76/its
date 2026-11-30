@@ -25,8 +25,6 @@ type FuelRecord = {
   station?: string | null;
   invoice_supplier?: FuelPaymentMethod | null;
   driver_name?: string | null;
-  reimbursed_at?: string | null;
-  reimbursement_note?: string | null;
   notes?: string | null;
   approval_status: "pending" | "approved" | "rejected";
   fiscal_document_url?: string | null;
@@ -58,8 +56,6 @@ type EditModalState = {
 };
 
 type DriverOption = { id: string; full_name: string };
-type CashToReimburse = { count: number; total: number; missing_amount: number;
-  by_driver: Array<{ driver_name: string; count: number; total: number }> };
 
 const PAYMENT_OPTIONS = FUEL_PAYMENT_METHODS.map((method) => (
   <option key={method} value={method}>{FUEL_PAYMENT_LABELS[method]}</option>
@@ -180,8 +176,6 @@ export default function FleetFuelPage() {
   const [editSaving, setEditSaving] = useState(false);
   const [supplierRecord, setSupplierRecord] = useState<FuelRecord | null>(null);
   const [supplierChoice, setSupplierChoice] = useState<FuelPaymentMethod | "">("");
-  const [cashToReimburse, setCashToReimburse] = useState<CashToReimburse | null>(null);
-  const [onlyCashToReimburse, setOnlyCashToReimburse] = useState(false);
   const [supplierSaving, setSupplierSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<FuelRecord | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -207,7 +201,6 @@ export default function FleetFuelPage() {
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
-    if (onlyCashToReimburse) params.set("reimbursement", "pending");
     const query = params.size > 0 ? `?${params.toString()}` : "";
     const res = await fetch(`/api/ops/fuel-entries${query}`, {
       cache: "no-store",
@@ -220,7 +213,6 @@ export default function FleetFuelPage() {
       vehicles?: VehicleOption[];
       drivers?: DriverOption[];
       truncated?: boolean;
-      cash_to_reimburse?: CashToReimburse;
       approved_totals?: { count: number; cost: number; liters: number };
       counts?: { pending?: number; approved?: number; rejected?: number };
       current_role?: FuelRole;
@@ -234,7 +226,6 @@ export default function FleetFuelPage() {
     setVehicles(json.vehicles ?? []);
     setDrivers(json.drivers ?? []);
     setTruncated(Boolean(json.truncated));
-    setCashToReimburse(json.cash_to_reimburse ?? null);
     setApprovedTotals(json.approved_totals ?? null);
     setCounts({
       pending: json.counts?.pending ?? 0,
@@ -243,7 +234,7 @@ export default function FleetFuelPage() {
     });
     setCurrentRole(json.current_role ?? "operator");
     setLoading(false);
-  }, [dateFrom, dateTo, onlyCashToReimburse, showToast, statusFilter]);
+  }, [dateFrom, dateTo, showToast, statusFilter]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -357,32 +348,6 @@ export default function FleetFuelPage() {
     setShowCreateModal(false);
     showToast("Rifornimento aggiunto.", true);
     void load();
-  }
-
-  async function postReimbursement(record: FuelRecord, action: "reimburse" | "unreimburse", note?: string) {
-    const token = await accessToken();
-    if (!token) return;
-    const res = await fetch("/api/ops/fuel-entries", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ action, data: { id: record.id, ...(note ? { note } : {}) } }),
-    });
-    const json = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) { showToast(json.error ?? "Operazione non riuscita.", false); return; }
-    showToast(action === "reimburse" ? "Rimborso registrato." : "Rimborso annullato.", true);
-    setSelectedRecord(null);
-    await load();
-  }
-
-  async function reimburse(record: FuelRecord) {
-    const note = window.prompt(`Rimborso di ${fmtMoney(record.cost)} a ${record.driver_name ?? "autista non indicato"}.\nNota (facoltativa, es. "bonifico 25/11" o "contanti in ufficio"):`, "");
-    if (note === null) return;
-    await postReimbursement(record, "reimburse", note.trim() || undefined);
-  }
-
-  async function unreimburse(record: FuelRecord) {
-    if (!window.confirm("Annullare il rimborso registrato? Il rifornimento tornerà tra quelli da rimborsare.")) return;
-    await postReimbursement(record, "unreimburse");
   }
 
   async function updateFuelApproval(record: FuelRecord, approval_status: "approved" | "rejected") {
@@ -849,7 +814,7 @@ export default function FleetFuelPage() {
       <div>
         <SectionCard
           title="Coda rifornimenti"
-          subtitle={`${visibleRecords.length} registrazioni visibili su ${records.length}${onlyCashToReimburse ? " · solo pagati dagli autisti da rimborsare" : dateFrom || dateTo ? ` · periodo ${dateFrom ? fmtDate(dateFrom) : "inizio"} – ${dateTo ? fmtDate(dateTo) : "oggi"}` : ""}`}
+          subtitle={`${visibleRecords.length} registrazioni visibili su ${records.length}${dateFrom || dateTo ? ` · periodo ${dateFrom ? fmtDate(dateFrom) : "inizio"} – ${dateTo ? fmtDate(dateTo) : "oggi"}` : ""}`}
           actions={(
             <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
               <input
@@ -863,13 +828,13 @@ export default function FleetFuelPage() {
                   Dal
                   <DateInput className="input-saas h-10 w-36 text-xs" value={dateFrom} max={dateTo || undefined}
                     title="Data iniziale (gg/mm/aaaa)"
-                    onChange={(iso) => { setDateFrom(iso); setOnlyCashToReimburse(false); setCurrentPage(1); }} />
+                    onChange={(iso) => { setDateFrom(iso); setCurrentPage(1); }} />
                 </label>
                 <label className="flex items-center gap-1 text-xs font-semibold text-slate-500">
                   Al
                   <DateInput className="input-saas h-10 w-36 text-xs" value={dateTo} min={dateFrom || undefined}
                     title="Data finale (gg/mm/aaaa)"
-                    onChange={(iso) => { setDateTo(iso); setOnlyCashToReimburse(false); setCurrentPage(1); }} />
+                    onChange={(iso) => { setDateTo(iso); setCurrentPage(1); }} />
                 </label>
                 {([
                   ["this_month", "Questo mese"],
@@ -877,10 +842,10 @@ export default function FleetFuelPage() {
                   ["this_year", "Quest'anno"],
                 ] as const).map(([preset, label]) => {
                   const range = datePreset(preset);
-                  const active = !onlyCashToReimburse && dateFrom === range.from && dateTo === range.to;
+                  const active = dateFrom === range.from && dateTo === range.to;
                   return (
                     <button key={preset} type="button"
-                      onClick={() => { setDateFrom(range.from); setDateTo(range.to); setOnlyCashToReimburse(false); setCurrentPage(1); }}
+                      onClick={() => { setDateFrom(range.from); setDateTo(range.to); setCurrentPage(1); }}
                       className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold ${active ? "border-violet-600 bg-violet-50 text-violet-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
                       {label}
                     </button>
@@ -902,8 +867,8 @@ export default function FleetFuelPage() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => { setStatusFilter(value); setOnlyCashToReimburse(false); setCurrentPage(1); }}
-                  className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold ${statusFilter === value && !onlyCashToReimburse ? "border-violet-600 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                  onClick={() => { setStatusFilter(value); setCurrentPage(1); }}
+                  className={`min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold ${statusFilter === value ? "border-violet-600 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
                 >
                   {label}
                 </button>
@@ -911,22 +876,6 @@ export default function FleetFuelPage() {
             </div>
           )}
         >
-          {cashToReimburse && cashToReimburse.count > 0 ? (
-            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">
-                  Pagati dagli autisti da rimborsare (contanti / carta di credito): {cashToReimburse.count} · {fmtMoney(cashToReimburse.total)}
-                  {cashToReimburse.missing_amount > 0 ? ` (${cashToReimburse.missing_amount} senza importo)` : ""}
-                </p>
-                <button type="button" onClick={() => { setOnlyCashToReimburse((value) => !value); setCurrentPage(1); }}
-                  className={`rounded-lg border px-3 py-1.5 font-semibold ${onlyCashToReimburse ? "border-amber-600 bg-amber-600 text-white" : "border-amber-300 bg-white text-amber-800"}`}>
-                  {onlyCashToReimburse ? "Mostra tutti" : "Mostra solo da rimborsare"}
-                </button>
-              </div>
-              {onlyCashToReimburse ? <p className="mt-1 font-medium">Vista rimborsi autisti: stato e periodo non si applicano.</p> : null}
-              <p className="mt-1">{cashToReimburse.by_driver.map((row) => `${row.driver_name}: ${fmtMoney(row.total)} (${row.count})`).join(" · ")}</p>
-            </div>
-          ) : null}
           {truncated && !loading ? (
             <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
               L&apos;elenco mostra solo i 250 rifornimenti più recenti (i totali qui sopra invece sono completi). Per vedere quelli più vecchi restringi il periodo con il filtro date.
@@ -935,7 +884,7 @@ export default function FleetFuelPage() {
           {loading ? (
             <p className="text-sm text-slate-400">Caricamento...</p>
           ) : visibleRecords.length === 0 ? (
-            statusFilter === "pending" && !onlyCashToReimburse && !searchQuery.trim()
+            statusFilter === "pending" && !searchQuery.trim()
               ? <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">✓ Nessun rifornimento da approvare.</p>
               : <p className="text-sm text-slate-400">Nessun rifornimento trovato per il filtro corrente.</p>
           ) : (
@@ -949,7 +898,7 @@ export default function FleetFuelPage() {
                 <div key={record.id} role="button" tabIndex={0} aria-label={`Dettaglio rifornimento ${record.vehicle?.label ?? "veicolo"} del ${fmtDate(record.fuel_date)}`} onClick={() => setSelectedRecord(record)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedRecord(record); } }} className="grid w-full cursor-pointer grid-cols-[84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-100 bg-white px-4 py-3 text-left text-xs last:border-b-0 hover:bg-violet-50/40">
                   <span className="text-slate-600">{fmtDate(record.fuel_date)}</span>
                   <span className="min-w-0"><strong className="block truncate text-slate-900">{record.vehicle?.label ?? "Veicolo"}</strong><span className="text-slate-500">{record.vehicle?.plate ?? "Targa non indicata"}</span><span className={`block truncate ${record.driver_name ? "text-slate-700" : "italic text-slate-400"}`}>{record.driver_name ?? "Autista non indicato"}</span></span>
-                  <span className="min-w-0"><span className="block truncate text-slate-600">{record.station ?? "Non indicato"}</span>{record.invoice_supplier ? <span className={`block text-[11px] font-semibold ${record.invoice_supplier === "CONTANTI" ? (record.reimbursed_at ? "text-emerald-700" : "text-amber-700") : "text-blue-700"}`}>{record.invoice_supplier === "CONTANTI" ? (record.reimbursed_at ? "Contanti / carta di credito · rimborsato" : "Contanti / carta di credito") : fuelPaymentLabel(record.invoice_supplier)}</span> : <button type="button" onClick={e => { e.stopPropagation(); openSupplierModal(record); }} className="block text-left text-[11px] font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Fornitore da associare</button>}</span>
+                  <span className="min-w-0"><span className="block truncate text-slate-600">{record.station ?? "Non indicato"}</span>{record.invoice_supplier ? <span className={`block text-[11px] font-semibold ${record.invoice_supplier === "CONTANTI" ? "text-amber-700" : "text-blue-700"}`}>{record.invoice_supplier === "CONTANTI" ? "Contanti / carta di credito" : fuelPaymentLabel(record.invoice_supplier)}</span> : <button type="button" onClick={e => { e.stopPropagation(); openSupplierModal(record); }} className="block text-left text-[11px] font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Fornitore da associare</button>}</span>
                   <span className="font-semibold text-slate-700">{record.liters != null ? fmtLiters(record.liters) : "-"}</span>
                   <span className="font-semibold text-slate-900" title={record.gross_cost != null ? `Pagato dall'autista: €${record.gross_cost.toFixed(2)}` : undefined}>{fmtFuelCost(record)}{record.invoice_supplier === "UTA" ? <span className="block text-[10px] font-normal text-slate-500">netto IVA</span> : null}</span>
                   <span className="text-slate-600">{fmtUnitPrice(record)}</span>
@@ -969,7 +918,7 @@ export default function FleetFuelPage() {
                         {record.vehicle?.label ?? "Veicolo"} {record.vehicle?.plate ? `- ${record.vehicle.plate}` : ""}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        {new Date(record.fuel_date).toLocaleDateString("it-IT")} - {record.station ?? "Distributore non indicato"} - {record.fuel_type ?? "tipo non indicato"} · {record.invoice_supplier === "CONTANTI" ? (record.reimbursed_at ? "Contanti / carta di credito · rimborsato" : "Contanti / carta di credito") : record.invoice_supplier ? fuelPaymentLabel(record.invoice_supplier) : "Pagamento da associare"}
+                        {new Date(record.fuel_date).toLocaleDateString("it-IT")} - {record.station ?? "Distributore non indicato"} - {record.fuel_type ?? "tipo non indicato"} · {record.invoice_supplier === "CONTANTI" ? "Contanti / carta di credito" : record.invoice_supplier ? fuelPaymentLabel(record.invoice_supplier) : "Pagamento da associare"}
                       </p>
                       {!record.invoice_supplier && <button type="button" onClick={() => openSupplierModal(record)} className="mt-2 text-left text-xs font-semibold text-blue-700 underline underline-offset-2">Associa fornitore</button>}
                       <p className="mt-1 text-xs text-slate-400">
@@ -1177,18 +1126,6 @@ export default function FleetFuelPage() {
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Litri</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.liters != null ? fmtLiters(selectedRecord.liters) : "-"}</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">{selectedRecord.invoice_supplier === "UTA" ? "Costo netto" : "Costo totale"}</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtFuelCost(selectedRecord)}</dd>{selectedRecord.gross_cost != null && <p className="text-xs text-slate-500">Pagato EUR {selectedRecord.gross_cost.toFixed(2)}</p>}</div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Pagamento</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fuelPaymentLabel(selectedRecord.invoice_supplier)}</dd></div>
-                {selectedRecord.invoice_supplier === "CONTANTI" ? <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                  <dt className="text-[10px] font-bold uppercase text-amber-700">Rimborso all&apos;autista</dt>
-                  <dd className="mt-1 text-sm text-slate-900">
-                    {selectedRecord.reimbursed_at
-                      ? <>Rimborsato il {new Date(selectedRecord.reimbursed_at).toLocaleDateString("it-IT")}{selectedRecord.reimbursement_note ? ` · ${selectedRecord.reimbursement_note}` : ""}</>
-                      : <>Da rimborsare a <strong>{selectedRecord.driver_name ?? "autista non indicato"}</strong>: {fmtMoney(selectedRecord.cost)}</>}
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {!selectedRecord.reimbursed_at && currentRole !== "supervisor" && selectedRecord.approval_status !== "rejected" ? <button type="button" onClick={() => void reimburse(selectedRecord)} className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700">Segna rimborsato</button> : null}
-                      {selectedRecord.reimbursed_at && currentRole === "admin" ? <button type="button" onClick={() => void unreimburse(selectedRecord)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">Annulla rimborso</button> : null}
-                    </div>
-                  </dd>
-                </div> : null}
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Prezzo al litro</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtUnitPrice(selectedRecord)} EUR/L</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Chilometraggio</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtNumber(selectedRecord.km_at_fuel, " km")}</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Distributore</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.station ?? "Non indicato"}</dd></div>

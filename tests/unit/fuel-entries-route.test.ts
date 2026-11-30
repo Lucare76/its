@@ -187,11 +187,10 @@ describe("fuel-entries — Q8, contanti e rimborso all'autista", () => {
     expect(written("update")).toMatchObject({ reimbursed_at: null, reimbursed_by: null, reimbursement_note: null });
   });
 
-  it("un contante già rimborsato non può cambiare metodo di pagamento", async () => {
+  it("un pagamento in contanti/carta si può correggere anche se in passato era segnato come rimborsato", async () => {
     rows.vehicle_fuel = { ...CASH, submitted_via_qr: false, reimbursed_at: "2026-11-24T10:00:00Z" };
     const res = await post({ action: "edit", data: { id: FUEL_ID, vehicle_id: VEHICLE_ID, fuel_date: "2026-11-24", invoice_supplier: "ENI" } });
-    expect(res.status).toBe(409);
-    expect(written("update")).toBeUndefined();
+    expect(res.status).toBe(200);
   });
 
   it("GET: riepilogo contanti da rimborsare per autista, in centesimi", async () => {
