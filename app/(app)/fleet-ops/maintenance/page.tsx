@@ -238,6 +238,8 @@ export default function FleetMaintenancePage() {
         </div>
       ) : null}
 
+      <MaintenanceHistoryImport />
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_420px]">
         <SectionCard
           title="Registro interventi"
@@ -425,5 +427,94 @@ export default function FleetMaintenancePage() {
         </SectionCard>
       </div>
     </section>
+  );
+}
+
+
+type MaintenanceImportPreview = {
+  groups: number;
+  matched_groups: number;
+  archived_vehicles_to_create: Array<{ label: string; plate: string | null }>;
+  skipped_sheets: string[];
+  warnings: string[];
+  sample: Array<{ sheet: string; date: string; description: string; plate: string | null; cost: number | null }>;
+};
+type MaintenanceImportResult = MaintenanceImportPreview & {
+  mode?: "preview" | "apply";
+  imported?: number;
+  already_present?: number;
+  archived_vehicles_created?: number;
+};
+
+function MaintenanceHistoryImport() {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<MaintenanceImportPreview | null>(null);
+  const [result, setResult] = useState<MaintenanceImportResult | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
+
+  async function send(mode: "preview" | "apply") {
+    if (!file) { setError("Scegli prima il file Excel."); return; }
+    const token = await accessToken();
+    if (!token) return;
+    setBusy(mode); setError(""); setResult(null);
+    const data = new FormData();
+    data.set("file", file);
+    data.set("mode", mode);
+    const response = await fetch("/api/ops/maintenance-register/import", {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data,
+    });
+    const json = await response.json().catch(() => null) as MaintenanceImportResult & { error?: string } | null;
+    setBusy(null);
+    if (!response.ok || !json?.ok) { setError(json?.error ?? "Importazione non riuscita."); return; }
+    if (mode === "preview") setPreview(json);
+    else { setResult(json); setPreview(null); }
+  }
+
+  return (
+    <SectionCard
+      title="Importa storico Excel"
+      subtitle="Prima controlla l'anteprima: l'importazione non parte finché non premi Conferma importazione."
+      className="border-violet-200 bg-violet-50/30"
+    >
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <label className="min-w-0 flex-1 text-xs font-semibold text-slate-600">
+          Registro manutenzioni (.xlsx)
+          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="input-saas mt-1 w-full bg-white" onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null); setPreview(null); setResult(null); setError("");
+            }} />
+        </label>
+        <button type="button" disabled={!file || busy !== null} onClick={() => void send("preview")}
+          className="btn-secondary min-h-10 px-4 text-sm disabled:opacity-50">
+          {busy === "preview" ? "Controllo..." : "Controlla file"}
+        </button>
+      </div>
+
+      {error ? <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
+      {result ? <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+        <p className="font-semibold">Storico importato.</p>
+        <p className="mt-1">{result.imported ?? 0} interventi inseriti · {result.already_present ?? 0} già presenti · {result.archived_vehicles_created ?? 0} mezzi messi nei dismessi.</p>
+        {result.warnings.length > 0 ? <p className="mt-2 text-xs">Restano {result.warnings.length} valori anomali esclusi dal costo: li trovi nelle note dell'intervento importato.</p> : null}
+        <button type="button" className="mt-3 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-800" onClick={() => window.location.reload()}>Aggiorna registro</button>
+      </div> : null}
+
+      {preview ? <div className="mt-4 space-y-3 rounded-xl border border-violet-200 bg-white p-4">
+        <div className="grid gap-2 text-sm sm:grid-cols-3">
+          <p><strong>{preview.groups}</strong> interventi trovati</p>
+          <p><strong>{preview.matched_groups}</strong> associati a mezzi esistenti</p>
+          <p><strong>{preview.archived_vehicles_to_create.length}</strong> mezzi da archiviare nei dismessi</p>
+        </div>
+        {preview.archived_vehicles_to_create.length > 0 ? <p className="text-xs text-slate-600">
+          Verranno creati come dismessi: {preview.archived_vehicles_to_create.map((vehicle) => `${vehicle.label}${vehicle.plate ? ` (${vehicle.plate})` : ""}`).join(", ")}.
+        </p> : null}
+        {preview.skipped_sheets.length > 0 ? <p className="text-xs text-slate-500">Fogli vuoti/modello ignorati: {preview.skipped_sheets.join(", ")}.</p> : null}
+        {preview.warnings.length > 0 ? <details className="text-xs text-amber-800"><summary className="cursor-pointer font-semibold">{preview.warnings.length} valori anomali esclusi dal costo</summary><ul className="mt-2 list-disc space-y-1 pl-4">{preview.warnings.slice(0, 10).map((warning) => <li key={warning}>{warning}</li>)}</ul></details> : null}
+        <details className="text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Vedi alcuni interventi rilevati</summary><ul className="mt-2 space-y-1">{preview.sample.map((item, index) => <li key={`${item.sheet}-${index}`}><strong>{item.date}</strong> · {item.sheet} · {item.description.slice(0, 130)}{item.cost != null ? ` · €${item.cost.toLocaleString("it-IT")}` : ""}</li>)}</ul></details>
+        <button type="button" disabled={busy !== null} onClick={() => void send("apply")} className="btn-primary min-h-10 px-4 text-sm disabled:opacity-50">
+          {busy === "apply" ? "Importazione..." : "Conferma importazione"}
+        </button>
+      </div> : null}
+    </SectionCard>
   );
 }
