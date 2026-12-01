@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import "@/lib/env-presence-log";
 import { getConfiguredAppUrl } from "@/lib/app-url";
-import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 

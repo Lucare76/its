@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { deriveSparePartStatus } from "@/lib/spare-part-status";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { inventorySparePartSchema, inventorySparePartUpdateSchema } from "@/lib/server/fleet-schemas";
 
@@ -39,13 +40,21 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ ok: true, records: enriched, vehicles: vehicles ?? [] });
 }
 
+async function vehicleOfTenant(admin: SupabaseClient, tenantId: string, vehicleId: string | null | undefined) {
+  if (!vehicleId) return true;
+  const { data } = await admin.from("vehicles").select("id").eq("tenant_id", tenantId).eq("id", vehicleId).maybeSingle();
+  return Boolean(data);
+}
+
 export async function POST(request: NextRequest) {
   const auth = await authorizePricingRequest(request, ["admin", "operator", "supervisor"]);
   if (auth instanceof NextResponse) return auth;
+  const tenantId = auth.membership.tenant_id;
 
   const body = await request.json().catch(() => null) as
-    | { action: "create"; data: z.infer<typeof inventorySparePartSchema> }
-    | { action: "update"; data: z.infer<typeof inventorySparePartUpdateSchema> }
+    | { action: "create"; data: unknown }
+    | { action: "update"; data: unknown }
+    | { action: "receive"; id: string }
     | { action: "delete"; id: string }
     | null;
 
@@ -53,27 +62,48 @@ export async function POST(request: NextRequest) {
 
   if (body.action === "delete") {
     if (!body.id) return NextResponse.json({ error: "id richiesto." }, { status: 400 });
-    const { error } = await auth.admin.from("inventory_spare_parts").delete().eq("tenant_id", auth.membership.tenant_id).eq("id", body.id);
+    const { error } = await auth.admin.from("inventory_spare_parts").delete().eq("tenant_id", tenantId).eq("id", body.id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  // "Arrivato": i pezzi ordinati passano in magazzino.
+  if (body.action === "receive") {
+    if (!body.id) return NextResponse.json({ error: "id richiesto." }, { status: 400 });
+    const { data: row } = await auth.admin.from("inventory_spare_parts")
+      .select("id, quantity_on_hand, quantity_ordered").eq("tenant_id", tenantId).eq("id", body.id).maybeSingle();
+    if (!row) return NextResponse.json({ error: "Ricambio non trovato." }, { status: 404 });
+    if (row.quantity_ordered <= 0) return NextResponse.json({ error: "Nessun pezzo in ordine." }, { status: 409 });
+    const onHand = row.quantity_on_hand + row.quantity_ordered;
+    const { error } = await auth.admin.from("inventory_spare_parts")
+      .update({ quantity_on_hand: onHand, quantity_ordered: 0, status: deriveSparePartStatus(onHand, 0), updated_at: new Date().toISOString() })
+      .eq("tenant_id", tenantId).eq("id", row.id).eq("quantity_ordered", row.quantity_ordered);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 
   if (body.action === "update") {
-    const parsed = inventorySparePartUpdateSchema.parse(body.data);
-    const { id, ...rest } = parsed;
+    const parsed = inventorySparePartUpdateSchema.safeParse(body.data);
+    if (!parsed.success) return NextResponse.json({ error: "Dati non validi." }, { status: 400 });
+    const { id, ...rest } = parsed.data;
+    if (!(await vehicleOfTenant(auth.admin as unknown as SupabaseClient, tenantId, rest.vehicle_id))) return NextResponse.json({ error: "Mezzo non valido." }, { status: 400 });
     const { error } = await auth.admin
       .from("inventory_spare_parts")
-      .update({ ...rest, updated_at: new Date().toISOString() })
-      .eq("tenant_id", auth.membership.tenant_id)
+      .update({ ...rest, status: deriveSparePartStatus(rest.quantity_on_hand, rest.quantity_ordered), updated_at: new Date().toISOString() })
+      .eq("tenant_id", tenantId)
       .eq("id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 
-  const parsed = inventorySparePartSchema.parse(body.data);
+  const parsed = inventorySparePartSchema.safeParse(body.data);
+  if (!parsed.success) return NextResponse.json({ error: "Dati non validi." }, { status: 400 });
+  if (!(await vehicleOfTenant(auth.admin as unknown as SupabaseClient, tenantId, parsed.data.vehicle_id))) return NextResponse.json({ error: "Mezzo non valido." }, { status: 400 });
   const { error } = await auth.admin.from("inventory_spare_parts").insert({
-    tenant_id: auth.membership.tenant_id,
-    ...parsed,
+    tenant_id: tenantId,
+    ...parsed.data,
+    // Lo stato non si sceglie: segue le quantità (vedi lib/spare-part-status.ts).
+    status: deriveSparePartStatus(parsed.data.quantity_on_hand, parsed.data.quantity_ordered),
     created_by: auth.user.id,
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

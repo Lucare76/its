@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FUEL_PAYMENT_LABELS, FUEL_PAYMENT_METHODS, fuelPaymentLabel, type FuelPaymentMethod } from "@/lib/fuel-payment";
 import { DateInput, SectionCard } from "@/components/ui";
 import { hasSupabaseEnv, supabase } from "@/lib/supabase/client";
 import { utaNetFromGross } from "@/lib/fuel-cost";
@@ -14,7 +15,8 @@ type VehicleOption = {
 
 type FuelRecord = {
   id: string;
-  vehicle_id: string;
+  vehicle_id: string | null;
+  rental_plate?: string | null;
   fuel_date: string;
   liters?: number | null;
   cost?: number | null;
@@ -22,7 +24,7 @@ type FuelRecord = {
   km_at_fuel?: number | null;
   fuel_type?: string | null;
   station?: string | null;
-  invoice_supplier?: "ENI" | "UTA" | null;
+  invoice_supplier?: FuelPaymentMethod | null;
   driver_name?: string | null;
   notes?: string | null;
   approval_status: "pending" | "approved" | "rejected";
@@ -41,6 +43,7 @@ type EditModalState = {
   record: FuelRecord;
   form: {
     vehicle_id: string;
+    rental_plate: string;
     fuel_date: string;
     liters: string;
     cost: string;
@@ -56,6 +59,10 @@ type EditModalState = {
 
 type DriverOption = { id: string; full_name: string };
 
+const PAYMENT_OPTIONS = FUEL_PAYMENT_METHODS.map((method) => (
+  <option key={method} value={method}>{FUEL_PAYMENT_LABELS[method]}</option>
+));
+
 type FuelRole = "admin" | "operator" | "supervisor" | string;
 
 async function accessToken() {
@@ -64,8 +71,20 @@ async function accessToken() {
   return data.session?.access_token ?? null;
 }
 
+/** Valore speciale della tendina "Mezzo": mezzo a noleggio, non in flotta (solo targa). */
+const RENTAL = "__noleggio__";
+const normalizePlateInput = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** Mezzo della flotta o targa di noleggio, come li vuole l'API. */
+function vehiclePayload(vehicleId: string, rentalPlate: string) {
+  return vehicleId === RENTAL
+    ? { vehicle_id: null, rental_plate: normalizePlateInput(rentalPlate) }
+    : { vehicle_id: vehicleId, rental_plate: null };
+}
+const isValidRentalPlate = (value: string) => /^[A-Z0-9]{4,10}$/.test(normalizePlateInput(value));
+
 const EMPTY_FORM = {
   vehicle_id: "",
+  rental_plate: "",
   fuel_date: new Date().toISOString().slice(0, 10),
   liters: "",
   cost: "",
@@ -119,6 +138,10 @@ function fmtDate(value: string) {
   });
 }
 
+function fmtLiters(value: number) {
+  return `${value.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`;
+}
+
 function fmtUnitPrice(record: FuelRecord) {
   if (!record.cost || !record.liters) return "-";
   return (record.cost / record.liters).toLocaleString("it-IT", {
@@ -155,6 +178,7 @@ export default function FleetFuelPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [truncated, setTruncated] = useState(false);
+  const [approvedTotals, setApprovedTotals] = useState<{ count: number; cost: number; liters: number } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -165,7 +189,7 @@ export default function FleetFuelPage() {
   const [editModal, setEditModal] = useState<EditModalState | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [supplierRecord, setSupplierRecord] = useState<FuelRecord | null>(null);
-  const [supplierChoice, setSupplierChoice] = useState<"ENI" | "UTA" | "">("");
+  const [supplierChoice, setSupplierChoice] = useState<FuelPaymentMethod | "">("");
   const [supplierSaving, setSupplierSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<FuelRecord | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -173,6 +197,7 @@ export default function FleetFuelPage() {
   const [selectedRecord, setSelectedRecord] = useState<FuelRecord | null>(null);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [requestedEditId, setRequestedEditId] = useState<string | null>(null);
 
   const showToast = useCallback((text: string, ok: boolean) => {
     setToast({ text, ok });
@@ -202,6 +227,7 @@ export default function FleetFuelPage() {
       vehicles?: VehicleOption[];
       drivers?: DriverOption[];
       truncated?: boolean;
+      approved_totals?: { count: number; cost: number; liters: number };
       counts?: { pending?: number; approved?: number; rejected?: number };
       current_role?: FuelRole;
     } | null;
@@ -214,6 +240,7 @@ export default function FleetFuelPage() {
     setVehicles(json.vehicles ?? []);
     setDrivers(json.drivers ?? []);
     setTruncated(Boolean(json.truncated));
+    setApprovedTotals(json.approved_totals ?? null);
     setCounts({
       pending: json.counts?.pending ?? 0,
       approved: json.counts?.approved ?? 0,
@@ -229,6 +256,38 @@ export default function FleetFuelPage() {
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [load]);
+
+  useEffect(() => {
+    const editId = new URLSearchParams(window.location.search).get("edit");
+    if (!editId) return;
+    setRequestedEditId(editId);
+    setStatusFilter("all");
+  }, []);
+
+  useEffect(() => {
+    if (!requestedEditId) return;
+    const record = records.find((item) => item.id === requestedEditId);
+    if (!record) return;
+    setEditModal({
+      record,
+      form: {
+        vehicle_id: record.vehicle_id ?? RENTAL,
+        rental_plate: record.rental_plate ?? "",
+        fuel_date: record.fuel_date,
+        liters: record.liters != null ? String(record.liters) : "",
+        cost: record.cost != null ? String(record.cost) : "",
+        cost_basis: "net",
+        km_at_fuel: record.km_at_fuel != null ? String(record.km_at_fuel) : "",
+        fuel_type: record.fuel_type ?? "diesel",
+        station: record.station ?? "",
+        invoice_supplier: record.invoice_supplier ?? "",
+        driver_name: record.driver_name ?? "",
+        notes: record.notes ?? "",
+      },
+    });
+    setRequestedEditId(null);
+    window.history.replaceState({}, "", window.location.pathname);
+  }, [records, requestedEditId]);
 
   const visibleRecords = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
@@ -247,9 +306,10 @@ export default function FleetFuelPage() {
   }, [records, searchQuery]);
 
   const fuelSummary = useMemo(() => {
-    const approved = visibleRecords.filter((record) => record.approval_status === "approved");
-    const totalCost = approved.reduce((sum, record) => sum + Number(record.cost ?? 0), 0);
-    const totalLiters = approved.reduce((sum, record) => sum + Number(record.liters ?? 0), 0);
+    // Totali dal server: tutti gli approvati del periodo, qualunque sia il filtro
+    // di stato e anche oltre i 250 record mostrati nell'elenco.
+    const totalCost = approvedTotals?.cost ?? 0;
+    const totalLiters = approvedTotals?.liters ?? 0;
     const missingDocuments = visibleRecords.filter((record) => {
       const hasDocument = Boolean((record.fiscal_document_url ?? "").trim() || (record.fiscal_document_name ?? "").trim());
       return record.approval_status === "approved" && !hasDocument;
@@ -260,7 +320,7 @@ export default function FleetFuelPage() {
       averagePrice: totalLiters > 0 ? totalCost / totalLiters : null,
       missingDocuments,
     };
-  }, [visibleRecords]);
+  }, [approvedTotals, visibleRecords]);
 
   const totalPages = Math.max(1, Math.ceil(visibleRecords.length / PAGE_SIZE));
   const paginatedRecords = useMemo(
@@ -278,7 +338,7 @@ export default function FleetFuelPage() {
       body: JSON.stringify({
         action: "create",
         data: {
-          vehicle_id: form.vehicle_id,
+          ...vehiclePayload(form.vehicle_id, form.rental_plate),
           fuel_date: form.fuel_date,
           liters: form.liters ? Number(form.liters) : null,
           cost: form.cost ? Number(form.cost) : null,
@@ -289,6 +349,7 @@ export default function FleetFuelPage() {
           driver_name: form.driver_name.trim() || null,
           notes: form.notes || null,
           submitted_via_qr: false,
+          cost_input: form.invoice_supplier === "UTA" ? "gross" : "net",
         },
       }),
     });
@@ -412,7 +473,8 @@ export default function FleetFuelPage() {
     setEditModal({
       record,
       form: {
-        vehicle_id: record.vehicle_id,
+        vehicle_id: record.vehicle_id ?? RENTAL,
+        rental_plate: record.rental_plate ?? "",
         fuel_date:  record.fuel_date,
         liters:     record.liters != null ? String(record.liters) : "",
         cost:       record.cost != null ? String(record.cost) : "",
@@ -468,7 +530,7 @@ export default function FleetFuelPage() {
         action: "edit",
         data: {
           id:         editModal.record.id,
-          vehicle_id: f.vehicle_id,
+          ...vehiclePayload(f.vehicle_id, f.rental_plate),
           fuel_date:  f.fuel_date,
           liters:     f.liters ? Number(f.liters) : null,
           cost:       f.cost ? Number(f.cost) : null,
@@ -541,9 +603,9 @@ export default function FleetFuelPage() {
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
           { label: "Da approvare", value: String(counts.pending), note: "richiedono controllo", tone: "amber" },
-          { label: "Costo approvato", value: fmtMoney(fuelSummary.totalCost), note: "sul filtro corrente", tone: "blue" },
+          { label: "Costo approvato", value: fmtMoney(fuelSummary.totalCost), note: dateFrom || dateTo ? "nel periodo selezionato" : "tutti i periodi", tone: "blue" },
           { label: "Litri approvati", value: `${fuelSummary.totalLiters.toLocaleString("it-IT", { maximumFractionDigits: 1 })} L`, note: "rifornimenti validati", tone: "emerald" },
-          { label: "Prezzo medio", value: fuelSummary.averagePrice != null ? `EUR ${fuelSummary.averagePrice.toFixed(3)}/L` : "-", note: "costo / litri", tone: "violet" },
+          { label: "Prezzo medio", value: fuelSummary.averagePrice != null ? `EUR ${fuelSummary.averagePrice.toLocaleString("it-IT", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}/L` : "-", note: "costo / litri", tone: "violet" },
         ].map((item) => (
           <div key={item.label} className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
             <div className="flex items-center gap-2">
@@ -621,20 +683,20 @@ export default function FleetFuelPage() {
       {supplierRecord ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4" role="dialog" aria-modal="true" aria-label="Associa fornitore">
           <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <h2 className="text-base font-bold text-slate-900">Associa fornitore</h2>
+            <h2 className="text-base font-bold text-slate-900">Come è stato pagato?</h2>
             <p className="mt-2 text-sm text-slate-600">{supplierRecord.vehicle?.label ?? "Veicolo"} · {fmtDate(supplierRecord.fuel_date)} · {supplierRecord.station ?? "Distributore non indicato"}</p>
             <label className="mt-5 block text-xs font-semibold text-slate-600">
-              Fornitore della fattura
-              <select className="input-saas mt-2 w-full" value={supplierChoice} onChange={e => setSupplierChoice(e.target.value as "ENI" | "UTA" | "")}>
-                <option value="">Seleziona fornitore</option><option value="ENI">ENI</option><option value="UTA">UTA</option>
+              Carta aziendale usata (non la marca del distributore) o pagato dall&apos;autista
+              <select className="input-saas mt-2 w-full" value={supplierChoice} onChange={e => setSupplierChoice(e.target.value as FuelPaymentMethod | "")}>
+                <option value="">Seleziona</option>{PAYMENT_OPTIONS}
               </select>
             </label>
-            {supplierChoice === "UTA" && supplierRecord.submitted_via_qr && supplierRecord.cost != null ? (
+            {supplierChoice === "UTA" && supplierRecord.cost != null && supplierRecord.gross_cost == null ? (
               <p className="mt-3 text-xs text-emerald-700">Importo pagato: {fmtMoney(supplierRecord.cost)}. Costo netto registrato: €{utaNetFromGross(supplierRecord.cost).toFixed(4)}.</p>
             ) : null}
             <div className="mt-6 flex justify-end gap-2">
               <button type="button" disabled={supplierSaving} onClick={() => setSupplierRecord(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600">Annulla</button>
-              <button type="button" disabled={!supplierChoice || supplierSaving} onClick={() => void saveSupplier()} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{supplierSaving ? "Salvataggio..." : "Associa fornitore"}</button>
+              <button type="button" disabled={!supplierChoice || supplierSaving} onClick={() => void saveSupplier()} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{supplierSaving ? "Salvataggio..." : "Salva"}</button>
             </div>
           </div>
         </div>
@@ -654,8 +716,16 @@ export default function FleetFuelPage() {
                 <select className="input-saas mt-1 w-full" value={editModal.form.vehicle_id}
                   onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, vehicle_id: e.target.value } } : null)}>
                   {vehicles.map(v => <option key={v.id} value={v.id}>{v.label}{v.plate ? ` - ${v.plate}` : ""}</option>)}
+                  <option value={RENTAL}>Mezzo a noleggio (non in flotta)</option>
                 </select>
               </label>
+              {editModal.form.vehicle_id === RENTAL ? (
+                <label className="text-xs font-semibold text-slate-500">
+                  Targa del mezzo a noleggio
+                  <input className="input-saas mt-1 w-full font-mono uppercase" value={editModal.form.rental_plate} placeholder="Es. AB123CD"
+                    onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, rental_plate: e.target.value } } : null)} />
+                </label>
+              ) : null}
               <label className="text-xs font-semibold text-slate-500">
                 Data
                 <DateInput className="input-saas mt-1 w-full" value={editModal.form.fuel_date}
@@ -704,19 +774,19 @@ export default function FleetFuelPage() {
                   onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, station: e.target.value } } : null)} />
               </label>
               <label className="text-xs font-semibold text-slate-500">
-                Fornitore fattura
+                Pagamento
                 <select className="input-saas mt-1 w-full" value={editModal.form.invoice_supplier}
                   onChange={e => setEditModal(m => {
                     if (!m) return null;
                     const nextSupplier = e.target.value;
-                    const grossInput = m.record.submitted_via_qr && nextSupplier === "UTA" && m.form.invoice_supplier !== "UTA";
-                    const leavingUta = m.record.submitted_via_qr && m.form.invoice_supplier === "UTA" && nextSupplier !== "UTA" && m.form.cost_basis === "net";
+                    const grossInput = nextSupplier === "UTA" && m.form.invoice_supplier !== "UTA";
+                    const leavingUta = m.form.invoice_supplier === "UTA" && nextSupplier !== "UTA" && m.form.cost_basis === "net";
                     return { ...m, form: { ...m.form, invoice_supplier: nextSupplier,
                       cost_basis: grossInput ? "gross" : "net",
                       cost: grossInput && m.record.gross_cost != null ? String(m.record.gross_cost)
                         : leavingUta && m.record.gross_cost != null ? String(m.record.gross_cost) : m.form.cost } };
                   })}>
-                  <option value="">Da associare</option><option value="ENI">ENI</option><option value="UTA">UTA</option>
+                  <option value="">Da associare</option>{PAYMENT_OPTIONS}
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-500">
@@ -832,26 +902,28 @@ export default function FleetFuelPage() {
         >
           {truncated && !loading ? (
             <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
-              Mostrati solo i 250 rifornimenti più recenti: i totali qui sopra non sono completi. Restringi il periodo con il filtro date.
+              L&apos;elenco mostra solo i 250 rifornimenti più recenti (i totali qui sopra invece sono completi). Per vedere quelli più vecchi restringi il periodo con il filtro date.
             </p>
           ) : null}
           {loading ? (
             <p className="text-sm text-slate-400">Caricamento...</p>
           ) : visibleRecords.length === 0 ? (
-            <p className="text-sm text-slate-400">Nessun rifornimento trovato per il filtro corrente.</p>
+            statusFilter === "pending" && !searchQuery.trim()
+              ? <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">✓ Nessun rifornimento da approvare.</p>
+              : <p className="text-sm text-slate-400">Nessun rifornimento trovato per il filtro corrente.</p>
           ) : (
             <>
-            <div className="hidden overflow-hidden rounded-lg border border-slate-200 lg:block">
-              <div className="grid grid-cols-[100px_minmax(170px,1.4fr)_minmax(120px,1fr)_minmax(130px,1fr)_70px_95px_70px_90px_minmax(110px,1fr)_130px_28px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-[10px] font-bold uppercase text-slate-500">
-                <span>Data</span><span>Mezzo</span><span>Autista</span><span>Distributore / Fornitore</span><span>Litri</span><span>Costo</span><span>EUR/L</span><span>Km</span><span>Documento</span><span>Stato</span><span />
+            {/* Sotto ~1040 px di riquadro la tabella scorre in orizzontale invece di tagliare Stato e dettaglio. */}
+            <div className="hidden overflow-x-auto rounded-lg border border-slate-200 lg:block"><div className="min-w-[960px]">
+              <div className="grid grid-cols-[84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-[10px] font-bold uppercase text-slate-500">
+                <span>Data</span><span>Mezzo / autista</span><span>Distributore / Fornitore</span><span>Litri</span><span>Costo</span><span>EUR/L</span><span>Km</span><span>Documento</span><span>Stato</span><span />
               </div>
               {paginatedRecords.map((record) => (
-                <div key={record.id} role="button" tabIndex={0} aria-label={`Dettaglio rifornimento ${record.vehicle?.label ?? "veicolo"} del ${fmtDate(record.fuel_date)}`} onClick={() => setSelectedRecord(record)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedRecord(record); } }} className="grid w-full cursor-pointer grid-cols-[100px_minmax(170px,1.4fr)_minmax(120px,1fr)_minmax(130px,1fr)_70px_95px_70px_90px_minmax(110px,1fr)_130px_28px] items-center gap-3 border-b border-slate-100 bg-white px-4 py-3 text-left text-xs last:border-b-0 hover:bg-violet-50/40">
+                <div key={record.id} role="button" tabIndex={0} aria-label={`Dettaglio rifornimento ${record.vehicle?.label ?? "veicolo"} del ${fmtDate(record.fuel_date)}`} onClick={() => setSelectedRecord(record)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedRecord(record); } }} className="grid w-full cursor-pointer grid-cols-[84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-100 bg-white px-4 py-3 text-left text-xs last:border-b-0 hover:bg-violet-50/40">
                   <span className="text-slate-600">{fmtDate(record.fuel_date)}</span>
-                  <span className="min-w-0"><strong className="block truncate text-slate-900">{record.vehicle?.label ?? "Veicolo"}</strong><span className="text-slate-500">{record.vehicle?.plate ?? "Targa non indicata"}</span></span>
-                  <span className={`min-w-0 truncate ${record.driver_name ? "text-slate-700" : "italic text-slate-400"}`}>{record.driver_name ?? "Non indicato"}</span>
-                  <span className="min-w-0"><span className="block truncate text-slate-600">{record.station ?? "Non indicato"}</span>{record.invoice_supplier ? <span className="block text-[11px] font-semibold text-blue-700">{record.invoice_supplier}</span> : <button type="button" onClick={e => { e.stopPropagation(); openSupplierModal(record); }} className="block text-left text-[11px] font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Fornitore da associare</button>}</span>
-                  <span className="font-semibold text-slate-700">{record.liters != null ? `${record.liters.toFixed(1)} L` : "-"}</span>
+                  <span className="min-w-0"><strong className="block truncate text-slate-900">{record.vehicle?.label ?? "Veicolo"}</strong><span className="text-slate-500">{record.vehicle?.plate ?? "Targa non indicata"}</span><span className={`block truncate ${record.driver_name ? "text-slate-700" : "italic text-slate-400"}`}>{record.driver_name ?? "Autista non indicato"}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-slate-600">{record.station ?? "Non indicato"}</span>{record.invoice_supplier ? <span className={`block text-[11px] font-semibold ${record.invoice_supplier === "CONTANTI" ? "text-amber-700" : "text-blue-700"}`}>{record.invoice_supplier === "CONTANTI" ? "Contanti / carta di credito" : fuelPaymentLabel(record.invoice_supplier)}</span> : <button type="button" onClick={e => { e.stopPropagation(); openSupplierModal(record); }} className="block text-left text-[11px] font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Fornitore da associare</button>}</span>
+                  <span className="font-semibold text-slate-700">{record.liters != null ? fmtLiters(record.liters) : "-"}</span>
                   <span className="font-semibold text-slate-900" title={record.gross_cost != null ? `Pagato dall'autista: €${record.gross_cost.toFixed(2)}` : undefined}>{fmtFuelCost(record)}{record.invoice_supplier === "UTA" ? <span className="block text-[10px] font-normal text-slate-500">netto IVA</span> : null}</span>
                   <span className="text-slate-600">{fmtUnitPrice(record)}</span>
                   <span className="text-slate-600">{fmtNumber(record.km_at_fuel)}</span>
@@ -860,7 +932,7 @@ export default function FleetFuelPage() {
                   <span className="text-lg text-slate-400" aria-hidden="true">›</span>
                 </div>
               ))}
-            </div>
+            </div></div>
             <div className="space-y-3 lg:hidden">
               {paginatedRecords.map((record) => (
                 <article key={record.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -870,7 +942,7 @@ export default function FleetFuelPage() {
                         {record.vehicle?.label ?? "Veicolo"} {record.vehicle?.plate ? `- ${record.vehicle.plate}` : ""}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        {new Date(record.fuel_date).toLocaleDateString("it-IT")} - {record.station ?? "Distributore non indicato"} - {record.fuel_type ?? "tipo non indicato"} · {record.invoice_supplier ?? "Fornitore da associare"}
+                        {new Date(record.fuel_date).toLocaleDateString("it-IT")} - {record.station ?? "Distributore non indicato"} - {record.fuel_type ?? "tipo non indicato"} · {record.invoice_supplier === "CONTANTI" ? "Contanti / carta di credito" : record.invoice_supplier ? fuelPaymentLabel(record.invoice_supplier) : "Pagamento da associare"}
                       </p>
                       {!record.invoice_supplier && <button type="button" onClick={() => openSupplierModal(record)} className="mt-2 text-left text-xs font-semibold text-blue-700 underline underline-offset-2">Associa fornitore</button>}
                       <p className="mt-1 text-xs text-slate-400">
@@ -889,7 +961,7 @@ export default function FleetFuelPage() {
                   <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                       <p className="text-[11px] uppercase tracking-wide text-slate-400">Litri</p>
-                      <p className="mt-1 text-sm font-semibold text-slate-700">{record.liters != null ? `${record.liters.toFixed(1)} L` : "-"}</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-700">{record.liters != null ? fmtLiters(record.liters) : "-"}</p>
                     </div>
                     <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                       <p className="text-[11px] uppercase tracking-wide text-slate-400">Costo</p>
@@ -1002,8 +1074,17 @@ export default function FleetFuelPage() {
                     {vehicle.label}{vehicle.plate ? ` - ${vehicle.plate}` : ""}
                   </option>
                 ))}
+                <option value={RENTAL}>Mezzo a noleggio (non in flotta)</option>
               </select>
             </label>
+            {form.vehicle_id === RENTAL ? (
+              <label className="text-xs font-semibold text-slate-500">
+                Targa del mezzo a noleggio *
+                <input className="input-saas mt-1 w-full font-mono uppercase" value={form.rental_plate} placeholder="Es. AB123CD"
+                  onChange={(event) => setForm((current) => ({ ...current, rental_plate: event.target.value }))} />
+                <span className="mt-1 block font-normal text-slate-400">Il rifornimento resta registrato con la targa: non serve creare il mezzo in flotta.</span>
+              </label>
+            ) : null}
             <label className="text-xs font-semibold text-slate-500">
               Data
               <DateInput className="input-saas mt-1 w-full" value={form.fuel_date} onChange={(iso) => setForm((current) => ({ ...current, fuel_date: iso }))} />
@@ -1020,8 +1101,11 @@ export default function FleetFuelPage() {
                 <input className="input-saas mt-1 w-full" type="number" min="0" step="0.01" value={form.liters} onChange={(event) => setForm((current) => ({ ...current, liters: event.target.value }))} />
               </label>
               <label className="text-xs font-semibold text-slate-500">
-                Costo (€; per UTA inserisci il netto)
-                <input className="input-saas mt-1 w-full" type="number" min="0" step="0.0001" value={form.cost} onChange={(event) => setForm((current) => ({ ...current, cost: event.target.value }))} />
+                {form.invoice_supplier === "UTA" ? "Importo pagato (IVA inclusa)" : "Costo (€)"}
+                <input className="input-saas mt-1 w-full" type="number" min="0" step={form.invoice_supplier === "UTA" ? "0.01" : "0.0001"} value={form.cost} onChange={(event) => setForm((current) => ({ ...current, cost: event.target.value }))} />
+                {form.invoice_supplier === "UTA" && form.cost && Number.isFinite(Number(form.cost)) ? (
+                  <span className="mt-1 block font-normal text-emerald-700">Netto UTA calcolato: €{utaNetFromGross(Number(form.cost)).toFixed(4)}</span>
+                ) : null}
               </label>
               <label className="text-xs font-semibold text-slate-500">
                 Km al rifornimento
@@ -1043,16 +1127,16 @@ export default function FleetFuelPage() {
               <input className="input-saas mt-1 w-full" value={form.station} onChange={(event) => setForm((current) => ({ ...current, station: event.target.value }))} />
             </label>
             <label className="text-xs font-semibold text-slate-500">
-              Fornitore fattura (se noto)
+              Pagamento (se noto)
               <select className="input-saas mt-1 w-full" value={form.invoice_supplier} onChange={(event) => setForm((current) => ({ ...current, invoice_supplier: event.target.value }))}>
-                <option value="">Da associare</option><option value="ENI">ENI</option><option value="UTA">UTA</option>
+                <option value="">Da associare</option>{PAYMENT_OPTIONS}
               </select>
             </label>
             <label className="text-xs font-semibold text-slate-500">
               Note
               <textarea className="input-saas mt-1 w-full resize-none" rows={3} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} />
             </label>
-            <button type="button" disabled={saving || !form.vehicle_id || !form.fuel_date} onClick={() => void createManualFuelEntry()} className="btn-primary py-2 text-sm disabled:opacity-50">
+            <button type="button" disabled={saving || !form.vehicle_id || !form.fuel_date || (form.vehicle_id === RENTAL && !isValidRentalPlate(form.rental_plate))} onClick={() => void createManualFuelEntry()} className="btn-primary py-2 text-sm disabled:opacity-50">
               {saving ? "Salvataggio..." : "Salva rifornimento"}
             </button>
           </div>
@@ -1072,9 +1156,9 @@ export default function FleetFuelPage() {
             <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
               <div><p className="text-lg font-bold text-slate-950">{selectedRecord.vehicle?.label ?? "Veicolo"}</p><p className="text-sm text-slate-500">{selectedRecord.vehicle?.plate ?? "Targa non indicata"}</p></div>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-5 border-y border-slate-100 py-5">
-                <div><dt className="text-[10px] font-bold uppercase text-slate-400">Litri</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.liters != null ? `${selectedRecord.liters.toFixed(1)} L` : "-"}</dd></div>
+                <div><dt className="text-[10px] font-bold uppercase text-slate-400">Litri</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.liters != null ? fmtLiters(selectedRecord.liters) : "-"}</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">{selectedRecord.invoice_supplier === "UTA" ? "Costo netto" : "Costo totale"}</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtFuelCost(selectedRecord)}</dd>{selectedRecord.gross_cost != null && <p className="text-xs text-slate-500">Pagato EUR {selectedRecord.gross_cost.toFixed(2)}</p>}</div>
-                <div><dt className="text-[10px] font-bold uppercase text-slate-400">Fornitore</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.invoice_supplier ?? "Da associare"}</dd></div>
+                <div><dt className="text-[10px] font-bold uppercase text-slate-400">Pagamento</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fuelPaymentLabel(selectedRecord.invoice_supplier)}</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Prezzo al litro</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtUnitPrice(selectedRecord)} EUR/L</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Chilometraggio</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{fmtNumber(selectedRecord.km_at_fuel, " km")}</dd></div>
                 <div><dt className="text-[10px] font-bold uppercase text-slate-400">Distributore</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{selectedRecord.station ?? "Non indicato"}</dd></div>

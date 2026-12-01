@@ -9,7 +9,7 @@ import type { ServiceStatus, ServiceType } from "@/lib/types";
 import { SERVICE_STATUS_LABELS, SERVICE_TYPE_LABELS } from "@/lib/ui-labels";
 import { todayIsoDate } from "@/lib/utils";
 
-const DynamicMap = dynamic(() => import("@/components/leaflet-map").then((mod) => mod.LeafletMap), {
+const DynamicMap = dynamic(() => import("@/components/services-map").then((mod) => mod.ServicesMap), {
   ssr: false,
   loading: () => <div className="card p-4 text-sm text-slate-500">Caricamento mappa...</div>
 });

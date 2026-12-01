@@ -1,10 +1,12 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
+import { VEHICLE_DOCUMENT_MAX_BYTES, VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import { supabase, getToken } from "@/lib/supabase/client";
 import { getClientSessionContext } from "@/lib/supabase/client-session";
 import Link from "next/link";
 import { DateInput } from "@/components/ui";
+import { VehicleTelepassCards } from "@/components/vehicle-telepass-cards";
 
 /* ─── Tipi ───────────────────────────────────────────────────────────────── */
 
@@ -88,7 +90,8 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
 
   const [userRole, setUserRole] = useState<string | null>(null);
   const [vehicleLabel, setVehicleLabel] = useState<string>("");
-  const [tab, setTab]     = useState<"maintenance" | "fuel" | "spare_parts" | "km_logs" | "documenti" | "costi">("maintenance");
+  const [vehiclePlate, setVehiclePlate] = useState<string>("");
+  const [tab, setTab]     = useState<"maintenance" | "fuel" | "spare_parts" | "km_logs" | "documenti" | "costi" | "telepass">("maintenance");
   const [records, setRecords]   = useState<(Maintenance | Fuel | SparePart)[]>([]);
   const [loading, setLoading]   = useState(false);
   const [saving,  setSaving]    = useState(false);
@@ -184,6 +187,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
   const load = useCallback(async () => {
     if (tab === "documenti") { void loadDocs(); return; }
     if (tab === "costi") { void loadCosts(); return; }
+    if (tab === "telepass") return;
     setLoading(true);
     if (tab === "km_logs") {
       // Km logs vengono dall'API pubblica del veicolo tramite qr_token
@@ -247,9 +251,10 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
       fetch("/api/ops/vehicles", { headers: { Authorization: `Bearer ${token}` } })
         .then((r) => r.json())
         .then((d) => {
-          const v = (d.vehicles ?? []).find((x: { id: string; label: string; libretto_document_path?: string | null; libretto_uploaded_at?: string | null; libretto_document_path_back?: string | null; libretto_uploaded_at_back?: string | null; tachograph_enabled?: boolean; extinguisher_enabled?: boolean }) => x.id === vehicleId);
+          const v = (d.vehicles ?? []).find((x: { id: string; label: string; plate?: string | null; libretto_document_path?: string | null; libretto_uploaded_at?: string | null; libretto_document_path_back?: string | null; libretto_uploaded_at_back?: string | null; tachograph_enabled?: boolean; extinguisher_enabled?: boolean }) => x.id === vehicleId);
           if (v) {
             setVehicleLabel(v.label);
+            setVehiclePlate(v.plate ?? "");
             setLibrettoPath(v.libretto_document_path ?? null);
             setLibrettoUploadedAt(v.libretto_uploaded_at ?? null);
             setLibrettoBackPath(v.libretto_document_path_back ?? null);
@@ -327,7 +332,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
     if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
       showMsg("Solo PDF o immagini consentiti", false); return;
     }
-    if (file.size > 10 * 1024 * 1024) { showMsg("File troppo grande (max 10 MB)", false); return; }
+    if (file.size > VEHICLE_DOCUMENT_MAX_BYTES) { showMsg(`File troppo grande (max ${VEHICLE_DOCUMENT_MAX_MB} MB)`, false); return; }
     const isRetro = side === "retro";
     if (isRetro) setUploadingLibrettoBack(true); else setUploadingLibretto(true);
     const ts = Date.now();
@@ -379,7 +384,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
 
   async function handleDocUpload(file: File, title: string, notes: string) {
     if (!supabase) return;
-    if (file.size > 10 * 1024 * 1024) { showMsg("File troppo grande (max 10 MB)", false); return; }
+    if (file.size > VEHICLE_DOCUMENT_MAX_BYTES) { showMsg(`File troppo grande (max ${VEHICLE_DOCUMENT_MAX_MB} MB)`, false); return; }
     setUploadingDoc(true);
     const ts = Date.now();
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -509,6 +514,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
     { key: "km_logs",     label: "🛣 Km turni" },
     { key: "documenti",   label: "📄 Documenti" },
     { key: "costi",       label: "💶 Costi" },
+    { key: "telepass",    label: "📡 Telepass e carte" },
   ] as const;
 
   return (
@@ -518,7 +524,12 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
         <Link href="/fleet-ops" className="text-xs text-slate-400 hover:text-slate-600 mb-2 inline-block">
           ← Torna alla flotta
         </Link>
-        <h1 className="text-2xl font-bold text-slate-900">{vehicleLabel || "Scheda veicolo"}</h1>
+        <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-bold text-slate-900">
+          <span>{vehicleLabel || "Scheda veicolo"}</span>
+          {vehiclePlate ? (
+            <span className="rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 font-mono text-lg font-semibold tracking-wider text-slate-700">{vehiclePlate}</span>
+          ) : null}
+        </h1>
         <p className="text-sm text-slate-500">Gestisci manutenzioni, rifornimenti e ricambi del mezzo</p>
       </div>
 
@@ -582,7 +593,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
         <div className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h3 className="text-sm font-bold text-slate-700 mb-1">Libretto di circolazione</h3>
-            <p className="text-xs text-slate-400 mb-4">PDF o foto — fronte e retro — max 10 MB ciascuno</p>
+            <p className="text-xs text-slate-400 mb-4">PDF o foto — fronte e retro — max {VEHICLE_DOCUMENT_MAX_MB} MB ciascuno</p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* Fronte */}
@@ -611,7 +622,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-700">Documenti aggiuntivi</h3>
-                <p className="text-xs text-slate-400 mt-0.5">PDF, immagini, Word — max 10 MB ciascuno</p>
+                <p className="text-xs text-slate-400 mt-0.5">PDF o immagini (JPG, PNG, WEBP) — max {VEHICLE_DOCUMENT_MAX_MB} MB ciascuno</p>
               </div>
               {!showDocForm && (
                 <button
@@ -650,7 +661,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
                     {uploadingDoc ? "Caricamento..." : "Seleziona file"}
                     <input
                       type="file"
-                      accept="application/pdf,image/*,.doc,.docx"
+                      accept="application/pdf,image/jpeg,image/png,image/webp"
                       className="hidden"
                       disabled={!newDocTitle.trim() || uploadingDoc}
                       onChange={(e) => {
@@ -829,7 +840,9 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
       )}
 
       {/* Add form */}
-      {tab !== "documenti" && tab !== "costi" && showForm ? (
+      {tab === "telepass" && <VehicleTelepassCards vehicleId={vehicleId} onMessage={showMsg} />}
+
+      {tab !== "documenti" && tab !== "costi" && tab !== "telepass" && showForm ? (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 mb-5">
           <h3 className="text-sm font-bold text-slate-700 mb-4">
             {tab === "maintenance" ? "Nuova manutenzione" : tab === "fuel" ? "Nuovo rifornimento" : "Nuovo ricambio"}
@@ -952,7 +965,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
             </button>
           </div>
         </div>
-      ) : tab !== "km_logs" && tab !== "documenti" && tab !== "costi" ? (
+      ) : tab !== "km_logs" && tab !== "documenti" && tab !== "costi" && tab !== "telepass" ? (
         <button
           type="button"
           onClick={() => setShowForm(true)}
@@ -963,7 +976,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
       ) : null}
 
       {/* Lista record */}
-      {tab !== "documenti" && tab !== "costi" && (loading ? (
+      {tab !== "documenti" && tab !== "costi" && tab !== "telepass" && (loading ? (
         <div className="text-sm text-slate-400 py-8 text-center">Caricamento...</div>
       ) : records.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-slate-400 text-sm">

@@ -16,13 +16,27 @@ export async function GET(request: NextRequest) {
 
   try {
     const { normalized, raw_json } = await fetchRadiusAllPositionsWithRaw();
+    // Kinesis mette i mezzi in "devices"; prima si prendeva il primo array
+    // trovato (driver_groups, spesso vuoto) e il dettaglio risultava null.
+    const record = (raw_json ?? {}) as Record<string, unknown>;
     const rawArray = Array.isArray(raw_json)
       ? raw_json
-      : Object.values(raw_json as object).find(Array.isArray) ?? [];
+      : Array.isArray(record.devices)
+        ? record.devices
+        : Object.values(record).find((value) => Array.isArray(value) && value.length > 0) ?? [];
+    const items = rawArray as Array<Record<string, unknown>>;
+    const allKeys = [...new Set(items.flatMap((item) => (item && typeof item === "object" ? Object.keys(item) : [])))].sort();
+    // Campi che potrebbero contenere i km (contachilometri / distanza), con un valore d'esempio.
+    const kmLike = /odo|km|mile|dist|meter|metre|chilom/i;
+    const kmFields = Object.fromEntries(
+      allKeys.filter((key) => kmLike.test(key)).map((key) => [key, items.find((item) => item?.[key] != null)?.[key] ?? null]),
+    );
     return NextResponse.json({
       ok: true,
-      raw_first_item: (rawArray as unknown[])[0] ?? null,
-      raw_top_level_keys: Object.keys(raw_json as object),
+      raw_first_item: items[0] ?? null,
+      raw_item_keys: allKeys,
+      km_like_fields: kmFields,
+      raw_top_level_keys: Object.keys(record),
       normalized_first: normalized[0] ?? null,
       total: normalized.length
     });

@@ -26,3 +26,6 @@ artifacts/screenshots/
 .env
 .env.*
 !.env.example
+
+# Worker MapLibre copiato da node_modules (scripts/copy-maplibre-worker.mjs)
+public/maplibre/

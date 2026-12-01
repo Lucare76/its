@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import L from "leaflet";
 import { HotelGeoBadge } from "@/components/hotel-geo-badge";
 import { evaluateHotelGeo, HOTEL_OPERATIONAL_ZONES, isNapoliHotel, NAPOLI_REFERENCE, hotelGeoQuality, inferZoneFromText, isIncompleteHotelAddress, isMissingCoordinates, zoneCentroids } from "@/lib/hotel-geocoding";
 import type { HotelGeoAccuracy, HotelGeoSource, HotelGeoStatus } from "@/lib/types";
@@ -190,58 +189,31 @@ function GeoCorrectionMap({
     const element = document.getElementById(mapId);
     if (!element) return;
 
-    const correctionPin = L.divIcon({
-      className: "",
-      html: `
-        <div style="
-          width:34px;
-          height:34px;
-          transform:translate(-17px,-34px);
-          filter:drop-shadow(0 10px 12px rgba(15,23,42,0.28));
-          position:relative;
-        ">
-          <div style="
-            width:34px;
-            height:34px;
-            border-radius:18px 18px 18px 4px;
-            transform:rotate(-45deg);
-            background:#0f172a;
-            border:3px solid #ffffff;
-            box-shadow:0 0 0 2px rgba(14,165,233,0.55);
-          "></div>
-          <div style="
-            position:absolute;
-            left:9px;
-            top:9px;
-            width:16px;
-            height:16px;
-            border-radius:999px;
-            background:#38bdf8;
-            border:3px solid #ffffff;
-          "></div>
-        </div>
-      `,
-      iconSize: [34, 34],
-      iconAnchor: [0, 0]
+    // MapLibre si carica solo nel browser (non durante il rendering sul server).
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+    void import("@/lib/map/maplibre").then(({ createMap, maplibregl }) => {
+      if (disposed) return;
+      const pin = document.createElement("div");
+      pin.style.cssText = "width:34px;height:42px;position:relative;filter:drop-shadow(0 10px 12px rgba(15,23,42,0.28));cursor:grab;";
+      const body = document.createElement("div");
+      body.style.cssText = "position:absolute;left:0;top:0;width:34px;height:34px;border-radius:18px 18px 18px 4px;transform:rotate(-45deg);background:#0f172a;border:3px solid #ffffff;box-shadow:0 0 0 2px rgba(14,165,233,0.55);";
+      const dot = document.createElement("div");
+      dot.style.cssText = "position:absolute;left:9px;top:9px;width:16px;height:16px;border-radius:999px;background:#38bdf8;border:3px solid #ffffff;";
+      pin.append(body, dot);
+
+      const map = createMap({ container: element, center: [lng, lat], zoom: 17 });
+      const marker = new maplibregl.Marker({ element: pin, draggable: true, anchor: "bottom" }).setLngLat([lng, lat]).addTo(map);
+      marker.on("dragend", () => {
+        const position = marker.getLngLat();
+        onChange({ lat: position.lat, lng: position.lng });
+      });
+      cleanup = () => { marker.remove(); map.remove(); };
     });
-
-    const map = L.map(element, { zoomControl: true }).setView([lat, lng], 17);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 19
-    }).addTo(map);
-
-    const marker = L.marker([lat, lng], { draggable: true, icon: correctionPin, zIndexOffset: 1000 }).addTo(map);
-    marker.on("dragend", () => {
-      const position = marker.getLatLng();
-      onChange({ lat: position.lat, lng: position.lng });
-    });
-
-    setTimeout(() => map.invalidateSize(), 120);
 
     return () => {
-      map.off();
-      map.remove();
+      disposed = true;
+      cleanup?.();
     };
   }, [lat, lng, onChange]);
 

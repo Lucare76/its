@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
   const dateFrom = invoiceDates[0];
   const dateTo = invoiceDates.at(-1);
   let manualQuery = db.from("vehicle_fuel")
-    .select("id, fuel_date, station, liters, cost, invoice_supplier, vehicle_id, km_at_fuel, fuel_type, notes")
+    .select("id, fuel_date, station, liters, cost, invoice_supplier, vehicle_id, rental_plate, km_at_fuel, fuel_type, notes")
     .eq("tenant_id", auth.membership.tenant_id).eq("invoice_supplier", chosen.supplier);
   if (dateFrom && dateTo) manualQuery = manualQuery.gte("fuel_date", dateFrom).lte("fuel_date", dateTo);
   const { data: manual, error: manualError } = await manualQuery.limit(3000);

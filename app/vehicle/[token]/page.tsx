@@ -1,5 +1,6 @@
 "use client";
 
+import { FUEL_PAYMENT_LABELS, FUEL_PAYMENT_METHODS, type FuelPaymentMethod } from "@/lib/fuel-payment";
 import { useEffect, useRef, useState } from "react";
 import { use } from "react";
 import { createClient } from "@supabase/supabase-js";
@@ -57,7 +58,7 @@ type Fuel = {
   liters?: number | null;
   cost?: number | null;
   gross_cost?: number | null;
-  invoice_supplier?: "ENI" | "UTA" | null;
+  invoice_supplier?: FuelPaymentMethod | null;
   km_at_fuel?: number | null;
   fuel_type?: string | null;
   station?: string | null;
@@ -451,6 +452,20 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
       </div>
 
       <div style={{ maxWidth: 600, margin: "0 auto", padding: "0 16px" }}>
+        {/* Azioni dell'autista subito sotto l'intestazione: prima erano sotto le scadenze documenti. */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 20 }}>
+          <button type="button" onClick={() => jumpTo("qr-turno")} style={quickActionStyle("#1e40af")}>
+            🛣 {openLog ? "Fine servizio" : "Inizio servizio"}
+          </button>
+          <button type="button" onClick={() => {
+            setFuelDriver((current) => current || openLog?.driver_name || ""); setShowFuel(true); jumpTo("qr-rifornimenti");
+          }} style={quickActionStyle("#047857")}>
+            ⛽ Rifornimento
+          </button>
+          <button type="button" onClick={() => { setShowReport(true); jumpTo("qr-segnala"); }} style={{ ...quickActionStyle("#b91c1c"), gridColumn: "1 / -1" }}>
+            🚨 Segnala danno / problema
+          </button>
+        </div>
         <Section title="🟢 Stato operativo" mt={24}>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {operationalBadges.map((badge) => (
@@ -575,6 +590,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
         {/* ══════════════════════════════════════════════════
             SEZIONE KM TURNO
         ══════════════════════════════════════════════════ */}
+        <div id="qr-turno" style={{ scrollMarginTop: 12 }} />
         <Section title="🛣 Registra chilometri turno" mt={24}>
 
           {/* Turno aperto */}
@@ -689,6 +705,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
         {/* ══════════════════════════════════════════════════
             RIFORNIMENTI
         ══════════════════════════════════════════════════ */}
+        <div id="qr-rifornimenti" style={{ scrollMarginTop: 12 }} />
         <Section title="⛽ Rifornimenti carburante" mt={20} count={fuel.length}>
 
           {fuelMsg && (
@@ -712,12 +729,21 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                 </datalist>
               </div>
               <div>
-                <label style={labelStyle}>Fornitore della carta o del rifornimento</label>
+                <label style={labelStyle}>Con quale carta hai pagato? *</label>
                 <select required value={fuelSupplier} onChange={(e) => setFuelSupplier(e.target.value)} style={inputStyle}>
-                  <option value="">Seleziona fornitore</option>
-                  <option value="ENI">ENI</option>
-                  <option value="UTA">UTA</option>
+                  <option value="">Seleziona</option>
+                  {FUEL_PAYMENT_METHODS.map((method) => <option key={method} value={method}>
+                    {method === "CONTANTI" ? "Contanti o carta di credito mia — ho pagato io" : FUEL_PAYMENT_LABELS[method]}
+                  </option>)}
                 </select>
+                <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>
+                  Scegli la carta usata, non la marca del distributore: con la carta UTA a una pompa Q8 scegli UTA.
+                </p>
+                {fuelSupplier === "CONTANTI" && (
+                  <p style={{ color: "#fbbf24", fontSize: 13, marginTop: 6 }}>
+                    Conserva lo scontrino e consegnalo in ufficio. L&apos;importo è obbligatorio.
+                  </p>
+                )}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div>
@@ -734,8 +760,8 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                   <input type="number" min="0" step="0.01" value={fuelLiters} onChange={(e) => setFuelLiters(e.target.value)} placeholder="Es. 60" style={inputStyle} />
                 </div>
                 <div>
-                  <label style={labelStyle}>Importo pagato (€){fuelSupplier === "UTA" ? " — IVA inclusa" : ""}</label>
-                  <input type="number" min="0" step="0.01" value={fuelCost} onChange={(e) => setFuelCost(e.target.value)} placeholder="Es. 95.00" style={inputStyle} />
+                  <label style={labelStyle}>Importo pagato (€){fuelSupplier === "UTA" ? " — IVA inclusa" : ""}{fuelSupplier === "CONTANTI" ? " *" : ""}</label>
+                  <input type="number" min="0" step="0.01" required={fuelSupplier === "CONTANTI"} value={fuelCost} onChange={(e) => setFuelCost(e.target.value)} placeholder="Es. 95.00" style={inputStyle} />
                 </div>
                 <div>
                   <label style={labelStyle}>Km al rifornimento</label>
@@ -746,8 +772,17 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                 <p style={{ color: "#34d399", fontSize: 13 }}>Costo netto registrato: €{utaNetFromGross(Number(fuelCost)).toFixed(4)} (€{Number(fuelCost).toFixed(2)} / 1,22)</p>
               )}
               <div>
-                <label style={labelStyle}>Distributore (opzionale)</label>
-                <input value={fuelStation} onChange={(e) => setFuelStation(e.target.value)} placeholder="Es. Q8 Forio" style={inputStyle} />
+                <label style={labelStyle}>Località del distributore *</label>
+                <input value={fuelStation} onChange={(e) => setFuelStation(e.target.value)} required minLength={2} maxLength={160}
+                  list="fuel-station-options" autoComplete="off" placeholder="Es. Forio, Casamicciola, San Nicola la Strada" style={inputStyle} />
+                {/* Località già usate con questo mezzo: aiutano a scriverle sempre allo stesso modo. */}
+                <datalist id="fuel-station-options">
+                  {[...new Set(fuel.map((f) => (f.station ?? "").trim()).filter(Boolean))].slice(0, 30)
+                    .map((station) => <option key={station} value={station} />)}
+                </datalist>
+                <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>
+                  Il paese o la zona, come compare sullo scontrino: serve per trovare il rifornimento in fattura.
+                </p>
               </div>
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="button" onClick={() => setShowFuel(false)} style={cancelBtnStyle}>Annulla</button>
@@ -784,7 +819,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
         {/* ══════════════════════════════════════════════════
             SEGNALA DANNO
         ══════════════════════════════════════════════════ */}
-        <div style={{ marginTop: 28 }}>
+        <div id="qr-segnala" style={{ marginTop: 28, scrollMarginTop: 12 }}>
           {!showReport && !reportDone && (
             <button onClick={() => setShowReport(true)} style={{ width: "100%", background: "linear-gradient(135deg, #dc2626, #991b1b)", color: "#fff", border: "none", borderRadius: 14, padding: "16px", fontSize: 16, fontWeight: 800, cursor: "pointer" }}>
               🚨 Segnala danno / problema
@@ -891,9 +926,19 @@ const cardStyle: React.CSSProperties = {
   background: "#1e293b", borderRadius: 10, padding: "12px 14px", border: "1px solid #334155",
 };
 
+function jumpTo(id: string) {
+  // Dopo il render del modulo appena aperto.
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
+function quickActionStyle(background: string): React.CSSProperties {
+  return { minHeight: 52, borderRadius: 14, border: "none", background, color: "#fff", fontSize: 15, fontWeight: 800, cursor: "pointer", padding: "12px 10px" };
+}
+
 const inputStyle: React.CSSProperties = {
   width: "100%", background: "#0f172a", border: "1px solid #334155", borderRadius: 10,
-  padding: "10px 14px", fontSize: 14, color: "#e2e8f0", outline: "none", boxSizing: "border-box",
+  // 16px: sotto questa soglia Safari su iPhone ingrandisce la pagina a ogni tocco su un campo.
+  padding: "10px 14px", fontSize: 16, color: "#e2e8f0", outline: "none", boxSizing: "border-box",
 };
 
 const labelStyle: React.CSSProperties = {

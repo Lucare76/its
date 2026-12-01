@@ -110,6 +110,7 @@ interface RadiusRawPosition {
   label?: string;
   vehicle_name?: string;
   registration?: string;
+  vehicle_registration?: string;
   plate?: string;
   lat?: number;
   latitude?: number;
@@ -133,7 +134,8 @@ interface RadiusRawPosition {
   lineName?: string;
   line_name?: string;
   online?: boolean;
-  ignition?: boolean;
+  // Kinesis manda "Y"/"N" come stringa
+  ignition?: boolean | string;
   status?: string;
 }
 
@@ -168,8 +170,8 @@ function normalizePosition(raw: RadiusRawPosition): GpsVehiclePosition {
   let online: boolean;
   if (raw.online !== undefined) {
     online = raw.online;
-  } else if (raw.ignition !== undefined) {
-    online = raw.ignition;
+  } else if (raw.ignition !== undefined && raw.ignition !== null && raw.ignition !== "") {
+    online = typeof raw.ignition === "string" ? ["Y", "1", "TRUE", "ON"].includes(raw.ignition.toUpperCase()) : raw.ignition;
   } else if (["online", "active", "moving"].includes(String(raw.status ?? ""))) {
     online = true;
   } else {
@@ -188,7 +190,8 @@ function normalizePosition(raw: RadiusRawPosition): GpsVehiclePosition {
     timestamp,
     driver_name: null, // Kinesis non espone il guidatore su questo endpoint
     line_name: raw.lineName ?? raw.line_name ?? null,
-    online
+    online,
+    plate: (raw.vehicle_registration ?? raw.registration ?? raw.plate ?? "").trim() || null,
   };
 }
 

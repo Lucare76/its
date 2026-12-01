@@ -3261,9 +3261,62 @@ export type Database = {
           },
         ]
       }
+      fuel_card_vehicle_assignments: {
+        Row: {
+          assigned_at: string
+          card_id: string
+          changed_by: string | null
+          id: string
+          returned_at: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Insert: {
+          assigned_at?: string
+          card_id: string
+          changed_by?: string | null
+          id?: string
+          returned_at?: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Update: {
+          assigned_at?: string
+          card_id?: string
+          changed_by?: string | null
+          id?: string
+          returned_at?: string | null
+          tenant_id?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fuel_card_vehicle_assignments_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "fuel_cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fuel_card_vehicle_assignments_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fuel_card_vehicle_assignments_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fuel_cards: {
         Row: {
           assigned_driver_id: string | null
+          assigned_vehicle_id: string | null
           created_at: string
           id: string
           label: string
@@ -3273,6 +3326,7 @@ export type Database = {
         }
         Insert: {
           assigned_driver_id?: string | null
+          assigned_vehicle_id?: string | null
           created_at?: string
           id?: string
           label: string
@@ -3282,6 +3336,7 @@ export type Database = {
         }
         Update: {
           assigned_driver_id?: string | null
+          assigned_vehicle_id?: string | null
           created_at?: string
           id?: string
           label?: string
@@ -3295,6 +3350,13 @@ export type Database = {
             columns: ["assigned_driver_id"]
             isOneToOne: false
             referencedRelation: "driver_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fuel_cards_assigned_vehicle_id_fkey"
+            columns: ["assigned_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
             referencedColumns: ["id"]
           },
           {
@@ -9842,6 +9904,54 @@ export type Database = {
         }
         Relationships: []
       }
+      vehicle_compliance_alerts_sent: {
+        Row: {
+          doc_type: string
+          due_date: string
+          id: string
+          sent_at: string
+          stage: string
+          subject_key: string
+          tenant_id: string
+          vehicle_id: string | null
+        }
+        Insert: {
+          doc_type: string
+          due_date: string
+          id?: string
+          sent_at?: string
+          stage: string
+          subject_key: string
+          tenant_id: string
+          vehicle_id?: string | null
+        }
+        Update: {
+          doc_type?: string
+          due_date?: string
+          id?: string
+          sent_at?: string
+          stage?: string
+          subject_key?: string
+          tenant_id?: string
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_compliance_alerts_sent_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_compliance_alerts_sent_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_compliance_costs: {
         Row: {
           amount_cents: number
@@ -10174,10 +10284,14 @@ export type Database = {
           last_edited_by: string | null
           liters: number | null
           notes: string | null
+          reimbursed_at: string | null
+          reimbursed_by: string | null
+          reimbursement_note: string | null
+          rental_plate: string | null
           station: string | null
           submitted_via_qr: boolean
           tenant_id: string
-          vehicle_id: string
+          vehicle_id: string | null
         }
         Insert: {
           approval_status?: string
@@ -10198,10 +10312,14 @@ export type Database = {
           last_edited_by?: string | null
           liters?: number | null
           notes?: string | null
+          reimbursed_at?: string | null
+          reimbursed_by?: string | null
+          reimbursement_note?: string | null
+          rental_plate?: string | null
           station?: string | null
           submitted_via_qr?: boolean
           tenant_id: string
-          vehicle_id: string
+          vehicle_id?: string | null
         }
         Update: {
           approval_status?: string
@@ -10222,10 +10340,14 @@ export type Database = {
           last_edited_by?: string | null
           liters?: number | null
           notes?: string | null
+          reimbursed_at?: string | null
+          reimbursed_by?: string | null
+          reimbursement_note?: string | null
+          rental_plate?: string | null
           station?: string | null
           submitted_via_qr?: boolean
           tenant_id?: string
-          vehicle_id?: string
+          vehicle_id?: string | null
         }
         Relationships: [
           {
@@ -10367,10 +10489,13 @@ export type Database = {
           document_path: string | null
           expiry_date: string
           id: string
+          installment_amount_cents: number | null
           is_current: boolean
           notes: string | null
+          payment_frequency: string
           policy_number: string | null
           reactivated_on: string | null
+          second_installment_date: string | null
           suspended_from: string | null
           suspended_until: string | null
           tenant_id: string
@@ -10384,10 +10509,13 @@ export type Database = {
           document_path?: string | null
           expiry_date: string
           id?: string
+          installment_amount_cents?: number | null
           is_current?: boolean
           notes?: string | null
+          payment_frequency?: string
           policy_number?: string | null
           reactivated_on?: string | null
+          second_installment_date?: string | null
           suspended_from?: string | null
           suspended_until?: string | null
           tenant_id: string
@@ -10401,10 +10529,13 @@ export type Database = {
           document_path?: string | null
           expiry_date?: string
           id?: string
+          installment_amount_cents?: number | null
           is_current?: boolean
           notes?: string | null
+          payment_frequency?: string
           policy_number?: string | null
           reactivated_on?: string | null
+          second_installment_date?: string | null
           suspended_from?: string | null
           suspended_until?: string | null
           tenant_id?: string
@@ -10534,6 +10665,10 @@ export type Database = {
           description: string
           execution_mode: string
           id: string
+          invoice_document_name: string | null
+          invoice_document_path: string | null
+          invoice_uploaded_at: string | null
+          invoice_uploaded_by: string | null
           km_at_service: number | null
           maintenance_date: string
           maintenance_kind: string
@@ -10550,6 +10685,10 @@ export type Database = {
           description: string
           execution_mode?: string
           id?: string
+          invoice_document_name?: string | null
+          invoice_document_path?: string | null
+          invoice_uploaded_at?: string | null
+          invoice_uploaded_by?: string | null
           km_at_service?: number | null
           maintenance_date: string
           maintenance_kind?: string
@@ -10566,6 +10705,10 @@ export type Database = {
           description?: string
           execution_mode?: string
           id?: string
+          invoice_document_name?: string | null
+          invoice_document_path?: string | null
+          invoice_uploaded_at?: string | null
+          invoice_uploaded_by?: string | null
           km_at_service?: number | null
           maintenance_date?: string
           maintenance_kind?: string
@@ -10756,6 +10899,136 @@ export type Database = {
           },
         ]
       }
+      vehicle_telepass_devices: {
+        Row: {
+          assigned_on: string
+          contract_ref: string | null
+          created_at: string
+          created_by: string | null
+          device_code: string
+          id: string
+          note: string | null
+          removed_on: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Insert: {
+          assigned_on?: string
+          contract_ref?: string | null
+          created_at?: string
+          created_by?: string | null
+          device_code: string
+          id?: string
+          note?: string | null
+          removed_on?: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Update: {
+          assigned_on?: string
+          contract_ref?: string | null
+          created_at?: string
+          created_by?: string | null
+          device_code?: string
+          id?: string
+          note?: string | null
+          removed_on?: string | null
+          tenant_id?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_telepass_devices_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_telepass_devices_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicle_telepass_invoices: {
+        Row: {
+          amount: number | null
+          created_at: string
+          created_by: string | null
+          device_id: string | null
+          document_name: string | null
+          document_path: string | null
+          document_uploaded_at: string | null
+          id: string
+          invoice_date: string
+          invoice_number: string
+          note: string | null
+          period_from: string | null
+          period_to: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Insert: {
+          amount?: number | null
+          created_at?: string
+          created_by?: string | null
+          device_id?: string | null
+          document_name?: string | null
+          document_path?: string | null
+          document_uploaded_at?: string | null
+          id?: string
+          invoice_date: string
+          invoice_number: string
+          note?: string | null
+          period_from?: string | null
+          period_to?: string | null
+          tenant_id: string
+          vehicle_id: string
+        }
+        Update: {
+          amount?: number | null
+          created_at?: string
+          created_by?: string | null
+          device_id?: string | null
+          document_name?: string | null
+          document_path?: string | null
+          document_uploaded_at?: string | null
+          id?: string
+          invoice_date?: string
+          invoice_number?: string
+          note?: string | null
+          period_from?: string | null
+          period_to?: string | null
+          tenant_id?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_telepass_invoices_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_telepass_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_telepass_invoices_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_telepass_invoices_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_time_blocks: {
         Row: {
           block_from: string
@@ -10820,6 +11093,11 @@ export type Database = {
           consumption_max_l_per_100km: number | null
           consumption_min_l_per_100km: number | null
           created_at: string
+          decommission_note: string | null
+          decommission_reason: string | null
+          decommission_recorded_at: string | null
+          decommissioned_at: string | null
+          decommissioned_by: string | null
           default_zone: string | null
           extinguisher_enabled: boolean
           habitual_driver_profile_id: string | null
@@ -10858,6 +11136,11 @@ export type Database = {
           consumption_max_l_per_100km?: number | null
           consumption_min_l_per_100km?: number | null
           created_at?: string
+          decommission_note?: string | null
+          decommission_reason?: string | null
+          decommission_recorded_at?: string | null
+          decommissioned_at?: string | null
+          decommissioned_by?: string | null
           default_zone?: string | null
           extinguisher_enabled?: boolean
           habitual_driver_profile_id?: string | null
@@ -10896,6 +11179,11 @@ export type Database = {
           consumption_max_l_per_100km?: number | null
           consumption_min_l_per_100km?: number | null
           created_at?: string
+          decommission_note?: string | null
+          decommission_reason?: string | null
+          decommission_recorded_at?: string | null
+          decommissioned_at?: string | null
+          decommissioned_by?: string | null
           default_zone?: string | null
           extinguisher_enabled?: boolean
           habitual_driver_profile_id?: string | null
@@ -11941,6 +12229,15 @@ export type Database = {
           p_card_id: string
           p_driver_id: string
           p_tenant_id: string
+        }
+        Returns: undefined
+      }
+      assign_fuel_card_vehicle: {
+        Args: {
+          p_actor_id: string
+          p_card_id: string
+          p_tenant_id: string
+          p_vehicle_id: string
         }
         Returns: undefined
       }

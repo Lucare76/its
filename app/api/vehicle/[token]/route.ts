@@ -6,6 +6,7 @@
  *   body.action = "km_end"          → fine turno (aggiorna log con km finale)
  *   body.action = "fuel"            → rifornimento rapido
  */
+import { isFuelPaymentMethod } from "@/lib/fuel-payment";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -559,9 +560,11 @@ export async function POST(
     if (!validFuelTypes.has(fuelType)) return fail("Tipo carburante non valido.");
     if (liters !== null && (!Number.isFinite(liters) || liters <= 0 || liters > 600)) return fail("Litri non validi.");
     if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 5000)) return fail("Costo non valido.");
-    if (supplier !== "ENI" && supplier !== "UTA") return fail("Seleziona il fornitore ENI o UTA.");
+    if (!isFuelPaymentMethod(supplier)) return fail("Indica come hai pagato: carta ENI, UTA, Q8 o pagato di tasca tua (contanti / carta di credito).");
+    if (supplier === "CONTANTI" && (cost === null || cost <= 0)) return fail("Pagato con contanti o carta di credito: inserisci l'importo pagato.");
     if (kmAtFuel !== null && (!Number.isInteger(kmAtFuel) || kmAtFuel < 0)) return fail("Km al rifornimento non validi.");
-    if (station && station.length > 160) return fail("Nome distributore troppo lungo.");
+    if (!station || station.length < 2) return fail("Indica la località del distributore (es. Forio).");
+    if (station.length > 160) return fail("Nome della località troppo lungo.");
     if (!driverName) return fail("Nome autista obbligatorio.");
     if (driverName.length > 120) return fail("Nome autista troppo lungo.");
 
