@@ -35,12 +35,13 @@ export function resolveCollectiveReservations(configs: CollectiveConvocation[], 
 
 /** No knowledge of the on-site split: never invent a driver's last hotel.
  * Before the ferry require service duration + travel to port; after the last
- * departure allow proposals, but flag the entire uncertain delivery/reposition window.
+ * departure allow proposals, but flag the delivery/reposition window
+ * (last departure + margin_max: matches how Mario reassigns drivers after TUTTI).
  */
 export function collectiveImpact(reservations: CollectiveReservation[], start: number, durationAndTravel: number) {
   const blocked = reservations.find((event) => start < timeMinutes(event.last_departure) &&
     start + durationAndTravel > timeMinutes(event.arrival));
   const uncertain = reservations.find((event) => start >= timeMinutes(event.last_departure) &&
-    start < timeMinutes(event.last_departure) + event.margin_max + 60);
+    start < timeMinutes(event.last_departure) + event.margin_max);
   return { blocked, uncertain };
 }

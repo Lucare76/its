@@ -77,6 +77,11 @@ describe("convocazioni collettive", () => {
     expect(timeMinutes(event.last_departure) + event.margin_max).toBe(timeMinutes("17:05"));
     expect(collectiveImpact([event], timeMinutes("16:55"), 30).uncertain).toBe(event);
   });
+  it("ends the uncertain window at last departure + margin_max", () => {
+    expect(collectiveImpact([event], timeMinutes("17:04"), 30).uncertain).toBe(event);
+    expect(collectiveImpact([event], timeMinutes("17:05"), 30).uncertain).toBeUndefined();
+    expect(collectiveImpact([event], timeMinutes("17:30"), 30).uncertain).toBeUndefined();
+  });
   it("validates dates, times and reversed margins", () => {
     const payload = { date: event.date, event_key: event.event_key, active: true, last_departure: "16:30", margin_min: 25, margin_max: 35 };
     expect(collectiveConvocationSchema.safeParse(payload).success).toBe(true);
