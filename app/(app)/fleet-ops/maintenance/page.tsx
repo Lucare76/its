@@ -464,7 +464,7 @@ function MaintenanceHistoryImport() {
     const response = await fetch("/api/ops/maintenance-register/import", {
       method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data,
     });
-    const json = await response.json().catch(() => null) as MaintenanceImportResult & { error?: string } | null;
+    const json = await response.json().catch(() => null) as (MaintenanceImportResult & { ok?: boolean; error?: string }) | null;
     setBusy(null);
     if (!response.ok || !json?.ok) { setError(json?.error ?? "Importazione non riuscita."); return; }
     if (mode === "preview") setPreview(json);
