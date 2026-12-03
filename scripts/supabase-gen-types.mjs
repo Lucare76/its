@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const args = new Set(process.argv.slice(2));
@@ -38,6 +38,17 @@ const generated = result.stdout.replace(/\r\n/g, "\n");
 if (checkMode) {
   const current = readFileSync(outputPath, "utf8").replace(/\r\n/g, "\n");
   if (current !== generated) {
+    // Mostra le differenze nel log della CI, così si vede cosa manca senza
+    // dover rigenerare in locale (serve il token Supabase).
+    const tmpPath = resolve("node_modules/.cache/supabase-types.generated.ts");
+    try {
+      mkdirSync(dirname(tmpPath), { recursive: true });
+      writeFileSync(tmpPath, generated, "utf8");
+      const diff = spawnSync("diff", ["-u", outputPath, tmpPath], { encoding: "utf8" });
+      process.stderr.write((diff.stdout || "").split("\n").slice(0, 200).join("\n") + "\n");
+    } catch {
+      // diff non disponibile: resta il messaggio sotto
+    }
     console.error(`Tipi Supabase non allineati. Rigenera con: node scripts/supabase-gen-types.mjs`);
     process.exit(1);
   }
