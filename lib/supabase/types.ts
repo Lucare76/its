@@ -10670,6 +10670,7 @@ export type Database = {
           invoice_uploaded_at: string | null
           invoice_uploaded_by: string | null
           km_at_service: number | null
+          legacy_import_fingerprint: string | null
           maintenance_date: string
           maintenance_kind: string
           notes: string | null
@@ -10690,6 +10691,7 @@ export type Database = {
           invoice_uploaded_at?: string | null
           invoice_uploaded_by?: string | null
           km_at_service?: number | null
+          legacy_import_fingerprint?: string | null
           maintenance_date: string
           maintenance_kind?: string
           notes?: string | null
@@ -10710,6 +10712,7 @@ export type Database = {
           invoice_uploaded_at?: string | null
           invoice_uploaded_by?: string | null
           km_at_service?: number | null
+          legacy_import_fingerprint?: string | null
           maintenance_date?: string
           maintenance_kind?: string
           notes?: string | null
