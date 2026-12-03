@@ -117,16 +117,11 @@ describe("fonti: formati reali osservati il 3/12/2026", () => {
 });
 
 describe("GET /api/cron/train-delays", () => {
-  it("rifiuta senza CRON_SECRET e non fa nulla senza configurazione", async () => {
+  it("rifiuta richieste senza token valido prima di toccare il database", async () => {
     const { GET } = await import("@/app/api/cron/train-delays/route");
     const { NextRequest } = await import("next/server");
-    process.env.CRON_SECRET = "s3cret";
-    delete process.env.TRAIN_DELAY_TENANT_ID;
-    delete process.env.TRAIN_DELAY_ALERT_EMAILS;
-    const denied = await GET(new NextRequest("http://localhost/api/cron/train-delays"));
-    expect(denied.status).toBe(401);
-    const skipped = await GET(new NextRequest("http://localhost/api/cron/train-delays", { headers: { authorization: "Bearer s3cret" } }));
-    expect(skipped.status).toBe(200);
-    expect((await skipped.json()).skipped).toBeTruthy();
+    expect((await GET(new NextRequest("http://localhost/api/cron/train-delays"))).status).toBe(401);
+    const short = new NextRequest("http://localhost/api/cron/train-delays", { headers: { authorization: "Bearer corto" } });
+    expect((await GET(short)).status).toBe(401);
   });
 });

@@ -3,18 +3,17 @@
  *
  * Chiamato ogni 15 minuti da Supabase (pg_cron + pg_net), non da Vercel: il piano
  * Hobby di Vercel esegue i cron al massimo una volta al giorno.
- * Richiede `Authorization: Bearer <CRON_SECRET>`.
  *
- * Configurazione (Vercel env):
- *   TRAIN_DELAY_TENANT_ID     tenant da monitorare
- *   TRAIN_DELAY_ALERT_EMAILS  destinatari, separati da virgola
- * Senza entrambe il cron non fa nulla.
+ * Autenticazione e configurazione stanno nel database (train_monitor_settings):
+ * `Authorization: Bearer <token>`, dove sha256(token) = cron_token_hash del tenant.
+ * Il token in chiaro sta solo nel Vault di Supabase; nessuna variabile su Vercel.
  *
  * Ogni esecuzione: arrivi di oggi con un treno riconoscibile e arrivo previsto tra
  * 30 minuti fa e le prossime 3 ore → stato del treno (Trenitalia/Italo) → mail se il
  * ritardo supera 15 minuti, poi solo se peggiora di altri 20 o se il treno è soppresso.
  * Se le fonti non rispondono da oltre un'ora arriva una mail "monitoraggio non disponibile".
  */
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/server/supabase-admin";
 import { emailDataTable, emailHtml } from "@/lib/server/email-layout";
@@ -52,10 +51,6 @@ type ServiceRow = {
   is_draft: boolean | null;
 };
 
-function env(name: string) {
-  return process.env[name]?.trim().replace(/^["']|["']$/g, "") || "";
-}
-
 function esc(value: string) {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -69,17 +64,22 @@ function romeNow(now = new Date()) {
 }
 
 async function handle(request: NextRequest) {
-  const secret = env("CRON_SECRET");
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
-  const tenantId = env("TRAIN_DELAY_TENANT_ID");
-  const recipients = env("TRAIN_DELAY_ALERT_EMAILS").split(/[,;\s]+/).filter((e) => e.includes("@"));
-  if (!tenantId || recipients.length === 0) {
-    return NextResponse.json({ ok: true, skipped: "TRAIN_DELAY_TENANT_ID o TRAIN_DELAY_ALERT_EMAILS non configurate" });
-  }
+  const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (token.length < 32) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const admin = createAdminClient();
+  const { data: settings } = await admin
+    .from("train_monitor_settings")
+    .select("tenant_id, alert_emails, enabled")
+    .eq("cron_token_hash", createHash("sha256").update(token).digest("hex"))
+    .maybeSingle();
+  const config = settings as { tenant_id: string; alert_emails: string; enabled: boolean } | null;
+  if (!config) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!config.enabled) return NextResponse.json({ ok: true, skipped: "monitoraggio disattivato" });
+  const tenantId = config.tenant_id;
+  const recipients = config.alert_emails.split(/[,;\s]+/).filter((e) => e.includes("@"));
+  if (recipients.length === 0) return NextResponse.json({ ok: true, skipped: "nessun destinatario" });
+
   const { date, minutes: nowMin } = romeNow();
 
   const { data, error } = await admin
