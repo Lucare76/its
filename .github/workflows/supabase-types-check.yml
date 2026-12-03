@@ -52,11 +52,8 @@ jobs:
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
 
 
-      - name: Upload generated types on mismatch
+      - name: Print generated types on mismatch
         if: failure() && env.HAS_SUPABASE_CONFIG == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: supabase-types-generated
-          path: node_modules/.cache/supabase-types.generated.ts
-          if-no-files-found: ignore
-          retention-days: 7
+        run: |
+          f=node_modules/.cache/supabase-types.generated.ts
+          if [ -f "$f" ]; then echo "GENTYPES_BEGIN"; gzip -9c "$f" | base64 -w0; echo; echo "GENTYPES_END"; fi
