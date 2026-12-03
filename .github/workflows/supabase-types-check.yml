@@ -42,12 +42,18 @@ jobs:
         if: env.HAS_SUPABASE_CONFIG == 'true'
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
 
       - name: Verify generated Supabase types
         if: env.HAS_SUPABASE_CONFIG == 'true'
-        run: node scripts/supabase-gen-types.mjs --check
+        run: supabase --version && node scripts/supabase-gen-types.mjs --check
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
 
+
+      - name: Print generated types on mismatch
+        if: failure() && env.HAS_SUPABASE_CONFIG == 'true'
+        run: |
+          f=node_modules/.cache/supabase-types.generated.ts
+          if [ -f "$f" ]; then echo "GENTYPES_BEGIN"; gzip -9c "$f" | base64 -w0; echo; echo "GENTYPES_END"; fi
