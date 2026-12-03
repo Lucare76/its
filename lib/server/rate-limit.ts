@@ -14,6 +14,10 @@ export const RATE_LIMIT_DEFAULTS = {
   // behind NAT/shared networks. This only needs to catch an attacker cycling
   // through many emails from one IP, not throttle normal shared-IP traffic.
   registerByIp: { maxAttempts: 30, windowMs: 60 * 60 * 1000 },
+  // Login con username: per username blocca chi prova password su un utente,
+  // per IP chi prova molti username dalla stessa rete.
+  usernameLogin: { maxAttempts: 10, windowMs: 15 * 60 * 1000 },
+  usernameLoginByIp: { maxAttempts: 30, windowMs: 15 * 60 * 1000 },
 };
 
 // ── In-memory fallback (dev / Upstash non configurato) ───────────────────────
