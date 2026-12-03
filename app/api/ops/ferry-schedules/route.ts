@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/server/whatsapp";
+import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 
 export const runtime = "nodejs";
 
@@ -17,12 +17,15 @@ type FerrySchedule = {
 };
 
 export async function GET(request: NextRequest) {
+  // Rotta sotto /api/ops: come tutte le altre richiede una sessione staff.
+  const auth = await authorizePricingRequest(request, ["admin", "operator", "supervisor"]);
+  if (auth instanceof NextResponse) return auth;
   const { searchParams } = new URL(request.url);
   const direction = searchParams.get("direction"); // 'ischia_to_mainland' | 'mainland_to_ischia'
   const company = searchParams.get("company");     // 'medmar' | 'snav' | 'alilauro'
   const date = searchParams.get("date");           // YYYY-MM-DD per filtrare per giorno settimana
 
-  const admin = createAdminClient();
+  const admin = auth.admin;
   let query = admin.from("ferry_schedules").select("*").order("departure_time");
 
   if (direction) query = query.eq("direction", direction);
