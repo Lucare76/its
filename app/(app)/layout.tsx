@@ -600,7 +600,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
       bc = new BroadcastChannel("its-sla");
       bc.onmessage = (event) => {
         if (event.data?.type === "sla_alert") {
-          setSlaAlertMessage(event.data.body || "Servizio senza autista nelle prossime 12 ore!");
+          setSlaAlertMessage(event.data.body || "Servizio senza autista nelle prossime 12 ore");
           playSlaAlarm();
         }
       };
@@ -688,7 +688,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
         if (!isActive || error) return;
         const ids = new Set((data ?? []).map(row => String(row.id)));
         if (newPendingModificationIds(knownPendingModifications, ids).length > 0) {
-          setLiveToastMessage("✏️ Nuova richiesta di modifica prenotazione: apri Richieste modifica.");
+          setLiveToastMessage("Nuova richiesta di modifica prenotazione: apri Richieste modifica");
           if (inboxSoundEnabled) playInboxSound();
         }
         knownPendingModifications = ids;
@@ -740,7 +740,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "inbound_emails", filter: `tenant_id=eq.${tenantId}` },
           () => {
-            setLiveToastMessage("Nuova email ricevuta in inbox: da revisionare.");
+            setLiveToastMessage("Nuova email ricevuta in inbox, da revisionare");
             if (inboxSoundEnabled) playInboxSound();
             void refreshPendingCount(tenantId);
           }
@@ -758,7 +758,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
           (payload) => {
             const nextStatus = typeof payload.new?.status === "string" ? payload.new.status : null;
             if (nextStatus === "pending") {
-              setLiveToastMessage("Nuova richiesta accesso agenzia da approvare.");
+              setLiveToastMessage("Nuova richiesta accesso agenzia da approvare");
               if (inboxSoundEnabled) playInboxSound();
             }
             void refreshPendingAccessRequests(tenantId);
@@ -785,7 +785,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             const status = typeof payload.new?.status === "string" ? payload.new.status : null;
             if (status === "modified") {
               const agency = typeof payload.new?.agency_name === "string" ? payload.new.agency_name : "Agenzia";
-              setLiveToastMessage(`✏️ ${agency} ha segnalato modifiche al riepilogo.`);
+              setLiveToastMessage(`${agency} ha segnalato modifiche al riepilogo`);
               if (inboxSoundEnabled) playInboxSound();
             }
             void refreshAgencyReviewCount(tenantId);
@@ -795,7 +795,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "vehicle_qr_reports" },
           (payload) => {
-            setLiveToastMessage(`🚨 Nuova segnalazione danno veicolo ricevuta.`);
+            setLiveToastMessage("Nuova segnalazione danno veicolo ricevuta");
             if (inboxSoundEnabled) playInboxSound();
             void refreshQrReportsCount(tenantId);
           }
@@ -808,7 +808,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             if (needsAgencyApproval(approvalStatus)) {
               if (typeof payload.new?.id === "string") notifiedAgencyBookingIds.current.add(payload.new.id);
               const customerName = typeof payload.new?.customer_name === "string" ? payload.new.customer_name : null;
-              setLiveToastMessage(`🏨 Nuova prenotazione agenzia${customerName ? ` — ${customerName}` : ""} in attesa di approvazione.`);
+              setLiveToastMessage(`Nuova prenotazione agenzia${customerName ? ` — ${customerName}` : ""} in attesa di approvazione`);
               if (inboxSoundEnabled) playInboxSound();
               void refreshPendingAgencyBookings(tenantId);
             }
@@ -826,7 +826,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
               if (needsAgencyApproval(newStatus) && id && !notifiedAgencyBookingIds.current.has(id)) {
                 notifiedAgencyBookingIds.current.add(id);
                 const name = typeof payload.new?.customer_name === "string" ? payload.new.customer_name : null;
-                setLiveToastMessage(`🏨 Nuova prenotazione agenzia${name ? ` — ${name}` : ""} da verificare.`);
+                setLiveToastMessage(`Nuova prenotazione agenzia${name ? ` — ${name}` : ""} da verificare`);
                 if (inboxSoundEnabled) playInboxSound();
               }
             }
@@ -841,7 +841,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "cancellation_requests", filter: `tenant_id=eq.${tenantId}` },
           () => {
-            setLiveToastMessage("✕ Nuova richiesta di cancellazione ricevuta.");
+            setLiveToastMessage("Nuova richiesta di cancellazione ricevuta");
             if (inboxSoundEnabled) playInboxSound();
             void refreshPendingCancellations(tenantId);
           }
@@ -853,7 +853,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             const newAgencyResponse = typeof payload.new?.agency_response === "string" ? payload.new.agency_response : null;
             const oldAgencyResponse = typeof payload.old?.agency_response === "string" ? payload.old.agency_response : null;
             if (newAgencyResponse && newAgencyResponse !== oldAgencyResponse) {
-              setLiveToastMessage("Risposta agenzia ricevuta su una cancellazione.");
+              setLiveToastMessage("Risposta agenzia ricevuta su una cancellazione");
               if (inboxSoundEnabled) playInboxSound();
             }
             void refreshPendingCancellations(tenantId);
@@ -956,11 +956,11 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
   return (
     <>
       <section className={`grid min-h-screen w-full max-w-none grid-cols-1 gap-5 px-3 py-4 sm:px-4 md:py-5 lg:px-5 xl:px-6 ${authRole === "driver" || authRole === "autista" ? "" : "md:grid-cols-[auto_minmax(0,1fr)] md:gap-5"}`}>
-      <aside className={`sticky top-5 h-fit transition-all duration-200 ${authRole === "driver" || authRole === "autista" ? "hidden" : `hidden md:block ${collapsed ? "w-[72px]" : "w-[280px]"}`}`}>
+      <aside className={`sticky top-5 h-fit transition-[width] duration-200 ${authRole === "driver" || authRole === "autista" ? "hidden" : `hidden md:block ${collapsed ? "w-[72px]" : "w-[280px]"}`}`}>
         <div className="overflow-hidden rounded-[26px] border border-slate-800 bg-[#082b4c] p-3 shadow-[0_18px_45px_rgba(8,43,76,0.22)]">
 
           {/* Brand + collapse */}
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl px-2.5 py-3 text-white" style={{ background: "linear-gradient(135deg,#0b365d,#312e81,#5b21b6)" }}>
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl bg-white px-2.5 py-2.5">
             {!collapsed ? (
               <div className="min-w-0 flex-1 px-1 py-1">
                 <Image src="/Logo its.png" alt="Ischia Transfer Service" width={174} height={56} className="h-auto w-full object-contain" priority />
@@ -973,8 +973,9 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             <button
               type="button"
               onClick={() => setCollapsed((prev) => !prev)}
-              className="flex-shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white/80 transition hover:bg-white/25 hover:text-white"
+              className="flex-shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
               title={collapsed ? "Espandi menu" : "Comprimi menu"}
+              aria-label={collapsed ? "Espandi menu" : "Comprimi menu"}
             >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-3 w-3" aria-hidden="true">
                 {collapsed
@@ -990,7 +991,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             {/* ── Preferiti ─────────────────────────────────────────── */}
             {!collapsed && favorites.length > 0 ? (
               <>
-                <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-amber-500">Preferiti</p>
+                <p className="px-3 pb-1 pt-0.5 text-xs font-medium text-slate-400">Preferiti</p>
                 {favorites.map((href) => {
                   const item = findNavItemByHref(href);
                   if (!item || !canSeeNavItem(item, authRole, quotesAccess, capabilityOverrides)) return null;
@@ -1014,19 +1015,19 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                         type="button"
                         onClick={() => toggleFavorite(href)}
                         title="Rimuovi dai preferiti"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 z-10 text-amber-400 hover:text-rose-500 transition-colors opacity-0 group-hover/fav:opacity-100"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 z-10 text-amber-400 hover:text-rose-500 transition-[color,opacity] opacity-0 group-hover/fav:opacity-100"
                       >
                         ★
                       </button>
                     </div>
                   );
                 })}
-                <div className="my-1.5 border-t border-amber-100" />
+                <div className="my-2 border-t border-white/10" />
               </>
             ) : null}
 
             {!collapsed ? (
-              <p className="px-3 pb-1.5 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Operativo</p>
+              <p className="px-3 pb-1.5 pt-0.5 text-xs font-medium text-slate-400">Operativo</p>
             ) : null}
             {dailyNav.map((item) => {
               const active = matchesPath(pathname, item.href);
@@ -1059,7 +1060,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                       <span className={`min-w-0 whitespace-nowrap text-[13px] ${active ? "font-semibold" : "font-medium"}`}>{item.label}</span>
                       {badge > 0 ? (
                         <span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1.5 py-1 text-[10px] font-semibold text-white">
-                          🔔 {badge > 99 ? "99+" : badge}
+                          {badge > 99 ? "99+" : badge}
                         </span>
                       ) : null}
                     </span>
@@ -1074,7 +1075,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                       type="button"
                       onClick={() => toggleFavorite(item.href)}
                       title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                      className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 transition-all ${
+                      className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 transition-[color,opacity] ${
                         isFav
                           ? "text-amber-400 hover:text-rose-500 opacity-100"
                           : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"
@@ -1101,7 +1102,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                     onClick={() => { if (!collapsed) setAgenzieOpen((v) => !v); }}
                     className={`group relative flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-900 ${
                       groupActive
-                        ? "bg-gradient-to-r from-indigo-600/85 to-violet-600/75 text-white"
+                        ? "bg-indigo-600 text-white"
                         : "text-slate-200 hover:bg-white/10 hover:text-white"
                     } ${collapsed ? "justify-center" : ""}`}
                   >
@@ -1161,7 +1162,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                             {isFav || favoritesEditMode ? (
                               <button type="button" onClick={() => toggleFavorite(item.href)}
                                 title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-all ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-400 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
+                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-[color,opacity] ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-400 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
                               >{isFav ? "★" : "☆"}</button>
                             ) : null}
                           </div>
@@ -1188,12 +1189,12 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                     onClick={() => { if (!collapsed) setOperativoOpen((v) => !v); }}
                     className={`group relative flex w-full min-w-0 items-center gap-3 rounded-xl border px-2.5 py-2 text-left transition ${
                       groupActive
-                        ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/85 to-violet-600/75 text-white shadow-[0_8px_20px_rgba(79,70,229,0.20)]"
+                        ? "border-indigo-400/40 bg-indigo-600 text-white"
                         : "border-transparent text-slate-200 hover:bg-white/10 hover:text-white"
                     } ${collapsed ? "justify-center" : ""}`}
                   >
                     {groupActive ? <span className="absolute bottom-1.5 left-0 top-1.5 w-1 rounded-r-full bg-amber-500" /> : null}
-                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition ${groupActive ? "bg-white/20 text-white shadow-[0_2px_8px_rgba(99,102,241,0.30)]" : "bg-white/10 text-slate-300"}`}>
+                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition ${groupActive ? "bg-white/20 text-white" : "bg-white/10 text-slate-300"}`}>
                       {renderNavIcon("O")}
                     </span>
                     {!collapsed ? (
@@ -1240,7 +1241,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                             {isFav || favoritesEditMode ? (
                               <button type="button" onClick={() => toggleFavorite(item.href)}
                                 title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-all ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
+                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-[color,opacity] ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
                               >{isFav ? "★" : "☆"}</button>
                             ) : null}
                           </div>
@@ -1264,13 +1265,15 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                     onClick={() => { if (!collapsed) setMarioBossOpen((v) => !v); }}
                     className={`group relative flex w-full min-w-0 items-center gap-3 rounded-xl border px-2.5 py-2 text-left transition ${
                       groupActive
-                        ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/85 to-violet-600/75 text-white shadow-[0_8px_20px_rgba(79,70,229,0.20)]"
+                        ? "border-indigo-400/40 bg-indigo-600 text-white"
                         : "border-transparent text-slate-200 hover:bg-white/10 hover:text-white"
                     } ${collapsed ? "justify-center" : ""}`}
                   >
                     {groupActive ? <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-red-500" /> : null}
-                    <span className={`inline-flex shrink-0 items-center justify-center rounded-2xl transition-all duration-300 ${groupActive ? "bg-white/20 text-white shadow-sm" : "bg-white/10 text-indigo-300 ring-1 ring-white/10"} ${marioBossOpen ? "h-10 w-10" : "h-8 w-8"}`}>
-                      <span className={`transition-all duration-300 ${marioBossOpen ? "text-2xl" : "text-base"}`} aria-hidden="true">🎮</span>
+                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${groupActive ? "bg-white/20 text-white" : "bg-white/10 text-slate-300"}`}>
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-4 w-4" aria-hidden="true">
+                        <path d="M2.5 4.5h11v7h-11zM5.5 4.5V3M10.5 4.5V3M5 8h2M6 7v2M10 8h.01M11.5 8h.01" />
+                      </svg>
                     </span>
                     {!collapsed ? (
                       <span className="flex min-w-0 flex-1 items-center justify-between gap-1">
@@ -1301,7 +1304,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                             {isFav || favoritesEditMode ? (
                               <button type="button" onClick={() => toggleFavorite(item.href)}
                                 title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-all ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
+                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-[color,opacity] ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
                               >{isFav ? "★" : "☆"}</button>
                             ) : null}
                           </div>
@@ -1326,7 +1329,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                     onClick={() => { if (!collapsed) setMoreOpen(!isExpanded); }}
                     className={`group relative flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
                       groupActive
-                        ? "bg-gradient-to-r from-indigo-600/85 to-violet-600/75 text-white"
+                        ? "bg-indigo-600 text-white"
                         : "text-slate-200 hover:bg-white/10 hover:text-white"
                     } ${collapsed ? "justify-center" : ""}`}
                   >
@@ -1335,7 +1338,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                     </span>
                     {!collapsed ? (
                       <span className="flex min-w-0 flex-1 items-center justify-between gap-1">
-                        <span className="truncate text-sm font-semibold uppercase tracking-[0.08em]">Altro</span>
+                        <span className="truncate text-sm font-medium">Altro</span>
                         <span className="flex items-center gap-1.5">
                           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className={`h-3 w-3 shrink-0 transition-transform ${isExpanded ? "rotate-90" : ""}`} aria-hidden="true">
                             <path d="M6 3.5l4 4.5-4 4.5" />
@@ -1369,7 +1372,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                             {isFav || favoritesEditMode ? (
                               <button type="button" onClick={() => toggleFavorite(item.href)}
                                 title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-all ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
+                                className={`absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-xs transition-[color,opacity] ${isFav ? "text-amber-400 hover:text-rose-500 opacity-100" : "text-slate-300 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
                               >{isFav ? "★" : "☆"}</button>
                             ) : null}
                           </div>
@@ -1387,7 +1390,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             {settingsGroups.length > 0 ? (
               <div className="mt-4 border-t border-white/15 pt-3">
                 {!collapsed ? (
-                  <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Impostazioni</p>
+                  <p className="px-3 pb-1.5 text-xs font-medium text-slate-400">Impostazioni</p>
                 ) : null}
                 <button
                   type="button"
@@ -1395,7 +1398,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                   onClick={() => setSettingsOpen((prev) => !prev)}
                   className={`group relative flex w-full min-w-0 items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition ${
                     isSettingsExpanded
-                      ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/80 to-violet-600/70 text-white shadow-[0_6px_18px_rgba(79,70,229,0.22)]"
+                      ? "border-indigo-400/40 bg-indigo-600 text-white"
                       : "border-transparent text-slate-200 hover:bg-white/10 hover:text-white"
                   } ${collapsed ? "justify-center" : ""}`}
                 >
@@ -1419,7 +1422,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                   <div className="mt-2 space-y-2 px-1">
                     {settingsGroups.map((group) => (
                       <div key={group.title} className="space-y-0.5 rounded-2xl border border-white/10 bg-white/[0.055] p-2">
-                        <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">{group.title}</p>
+                        <p className="px-2 pb-1 text-xs font-medium text-slate-400">{group.title}</p>
                         {group.items.map((item) => {
                           const active = matchesPath(pathname, item.href);
                           const isFav = favorites.includes(item.href);
@@ -1461,7 +1464,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                               {isFav || favoritesEditMode ? (
                                 <button type="button" onClick={() => toggleFavorite(item.href)}
                                   title={isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}
-                                  className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 text-xs transition-all ${isFav ? "text-amber-400 hover:text-rose-400 opacity-100" : "text-slate-500 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
+                                  className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 text-xs transition-[color,opacity] ${isFav ? "text-amber-400 hover:text-rose-400 opacity-100" : "text-slate-500 hover:text-amber-400 opacity-0 group-hover/fav:opacity-100"}`}
                                 >{isFav ? "★" : "☆"}</button>
                               ) : null}
                             </div>
@@ -1475,24 +1478,24 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             ) : null}
 
             {/* ── Footer utente + pulsante preferiti ──────────────── */}
-            <div className={`mt-3 border-t border-slate-100 pt-2 space-y-1 ${collapsed ? "flex flex-col items-center" : ""}`}>
+            <div className={`mt-3 border-t border-white/10 pt-2 space-y-1 ${collapsed ? "flex flex-col items-center" : ""}`}>
               {/* User chip */}
               {authName || authEmail ? (
                 <button
                   type="button"
                   onClick={handleSignOut}
                   title="Esci"
-                  className={`group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-rose-50 ${collapsed ? "justify-center" : ""}`}
+                  className={`group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/10 ${collapsed ? "justify-center" : ""}`}
                 >
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white shadow-sm">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-semibold text-white">
                     {(authName ?? authEmail ?? "U").trim().charAt(0).toUpperCase()}
                   </span>
                   {!collapsed && (
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-slate-700 group-hover:text-rose-700">
+                      <span className="block truncate text-xs font-medium text-slate-100">
                         {authName ?? authEmail}
                       </span>
-                      <span className="block text-[10px] text-slate-400 capitalize">{authRole}</span>
+                      <span className="block text-xs text-slate-400 capitalize">{authRole} · esci</span>
                     </span>
                   )}
                 </button>
@@ -1504,8 +1507,8 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                   onClick={() => setFavoritesEditMode((v) => !v)}
                   className={`flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-xs transition ${
                     favoritesEditMode
-                      ? "bg-amber-50 text-amber-700 font-semibold"
-                      : "text-slate-400 hover:text-slate-600"
+                      ? "bg-white/10 font-medium text-amber-300"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <span>{favoritesEditMode ? "★" : "☆"}</span>
@@ -1521,8 +1524,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
         {pathname !== "/services" && pathname !== "/services/new" && pathname !== "/inbox" && pathname !== "/arrivals" && pathname !== "/departures" && pathname !== "/mappa-live" ? <header className="relative z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm sm:px-4 sm:py-3 md:px-5">
           <div className="flex items-center justify-between gap-2 sm:flex-wrap sm:gap-3">
           <div className="min-w-0 flex-1">
-            <p className="hidden text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400 sm:block">Vista operativa</p>
-            <h2 className="line-clamp-1 text-base font-extrabold tracking-tight text-slate-950 sm:mt-0.5 sm:text-xl md:text-2xl">{title}</h2>
+                        <h2 className="line-clamp-1 text-base font-semibold text-slate-950 sm:text-xl">{title}</h2>
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2">
             {!isHomePage ? (
@@ -1594,8 +1596,8 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4 shrink-0" aria-hidden="true">
                   <path d="M3.5 6h2l3-3v10l-3-3h-2zM10.5 6.5a2.5 2.5 0 0 1 0 3" />
                 </svg>
-                <span className="hidden lg:inline">Suono inbox {inboxSoundEnabled ? "ON" : "OFF"}</span>
-                <span className="hidden sm:inline lg:hidden">Inbox {inboxSoundEnabled ? "ON" : "OFF"}</span>
+                <span className="hidden lg:inline">Suono inbox {inboxSoundEnabled ? "attivo" : "spento"}</span>
+                <span className="hidden sm:inline lg:hidden">Suono {inboxSoundEnabled ? "attivo" : "spento"}</span>
               </button>
               )}
               <button
@@ -1694,7 +1696,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             <div className="mt-3 space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 md:hidden">
               {settingsGroups.map((group) => (
                 <div key={`mobile-${group.title}`} className="space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">{group.title}</p>
+                  <p className="text-xs font-medium text-slate-400">{group.title}</p>
                   <div className="mobile-nav-strip">
                     {group.items.map((item) => {
                       const active = matchesPath(pathname, item.href);
@@ -1747,11 +1749,13 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
         {children}
       </div>
       {slaAlertMessage ? (
-        <div className="fixed left-0 right-0 top-0 z-[100] flex items-center justify-between gap-3 bg-red-600 px-4 py-3 shadow-lg">
+        <div role="alert" className="fixed left-0 right-0 top-0 z-[100] flex items-center justify-between gap-3 bg-red-700 px-4 py-3 shadow-lg">
           <div className="flex items-center gap-3">
-            <span className="text-xl" aria-hidden="true">🚨</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-5 w-5 shrink-0 text-white" aria-hidden="true">
+              <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.5h.01" />
+            </svg>
             <div>
-              <p className="text-sm font-bold text-white">Servizio senza autista</p>
+              <p className="text-sm font-semibold text-white">Servizio senza autista</p>
               <p className="text-xs text-red-100">{slaAlertMessage}</p>
             </div>
           </div>
@@ -1775,7 +1779,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
         </div>
       ) : null}
       {liveToastMessage ? (
-        <div className="fixed bottom-4 right-4 z-[70] rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
+        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-[70] max-w-sm rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
           {liveToastMessage}
         </div>
       ) : null}
