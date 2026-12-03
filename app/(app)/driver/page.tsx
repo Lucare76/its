@@ -804,18 +804,27 @@ function DriverPageInner() {
       config: { presence: { key: userId ?? "driver" } }
     });
     trackChannelRef.current = ch;
+    // Il callback di subscribe può arrivare dopo la pulizia dell'effetto (cambio
+    // servizio, stop) e si ripete a ogni riconnessione Realtime: senza questi
+    // controlli restavano watchPosition attivi mai fermati (GPS e batteria).
+    let cancelled = false;
+    let watchId: number | null = null;
     void ch.subscribe(async (status) => {
-      if (status !== "SUBSCRIBED" || typeof navigator === "undefined" || !("geolocation" in navigator)) return;
-      geoWatchRef.current = navigator.geolocation.watchPosition(
+      if (cancelled || status !== "SUBSCRIBED" || typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      watchId = navigator.geolocation.watchPosition(
         async (pos) => { await ch.track({ lat: pos.coords.latitude, lng: pos.coords.longitude, ts: Date.now() }); },
         undefined,
         { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
       );
+      geoWatchRef.current = watchId;
     });
     return () => {
-      if (geoWatchRef.current != null && typeof navigator !== "undefined") {
-        navigator.geolocation.clearWatch(geoWatchRef.current);
-        geoWatchRef.current = null;
+      cancelled = true;
+      if (watchId != null && typeof navigator !== "undefined") {
+        navigator.geolocation.clearWatch(watchId);
+        if (geoWatchRef.current === watchId) geoWatchRef.current = null;
+        watchId = null;
       }
       void supabase?.removeChannel(ch);
       trackChannelRef.current = null;
