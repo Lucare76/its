@@ -9807,6 +9807,108 @@ export type Database = {
         }
         Relationships: []
       }
+      train_delay_alerts: {
+        Row: {
+          cancelled_notified: boolean
+          last_delay_min: number | null
+          notified_at: string
+          operator: string
+          service_date: string
+          tenant_id: string
+          train_number: string
+        }
+        ComputedFields: never
+        Insert: {
+          cancelled_notified?: boolean
+          last_delay_min?: number | null
+          notified_at?: string
+          operator: string
+          service_date: string
+          tenant_id: string
+          train_number: string
+        }
+        Update: {
+          cancelled_notified?: boolean
+          last_delay_min?: number | null
+          notified_at?: string
+          operator?: string
+          service_date?: string
+          tenant_id?: string
+          train_number?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "train_delay_alerts_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      train_monitor_health: {
+        Row: {
+          failing_since: string | null
+          last_success_at: string | null
+          outage_notified_at: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          failing_since?: string | null
+          last_success_at?: string | null
+          outage_notified_at?: string | null
+          tenant_id: string
+        }
+        Update: {
+          failing_since?: string | null
+          last_success_at?: string | null
+          outage_notified_at?: string | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "train_monitor_health_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      train_monitor_settings: {
+        Row: {
+          alert_emails: string
+          cron_token_hash: string
+          enabled: boolean
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alert_emails: string
+          cron_token_hash: string
+          enabled?: boolean
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          alert_emails?: string
+          cron_token_hash?: string
+          enabled?: boolean
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "train_monitor_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trip_groups: {
         Row: {
           created_at: string
