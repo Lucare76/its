@@ -5,6 +5,7 @@ import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { resolveHotelMatch } from "@/lib/server/hotel-matching";
 import { extractFeatures, logAssignmentChange, type AssignmentHistoryEntry } from "@/lib/server/assignment-history";
 import { updateLearnedPatterns } from "@/lib/server/learned-patterns";
+import { loadPatternZones } from "@/lib/server/pattern-zone";
 import { auditLog } from "@/lib/server/ops-audit";
 import { verifyDriverBelongsToTenant, verifyDriverIsOperational } from "@/lib/server/assign-service-core";
 
@@ -692,6 +693,13 @@ export async function POST(request: NextRequest) {
         // a null come da convenzione già in uso in assign-service/swap_vehicle.
         const toVehicleLabel: string | null = null;
 
+        // Zona canonica della chiave pattern (come in Auto assegna): le liste
+        // importate con l'autista sono scelte reali dell'operatore e devono
+        // finire negli stessi pattern letti in assegnazione.
+        const patternZones = toDriverProfileId !== null
+          ? await loadPatternZones(auth.admin, auth.membership.tenant_id,
+              insertedIds.map((_, index) => (inserts[index] ?? {}) as Record<string, unknown>))
+          : [];
         const historyEntries: AssignmentHistoryEntry[] = insertedIds.flatMap((serviceId, index) => {
           const driverChanged = toDriverProfileId !== null;
           const vehicleChanged = toVehicleLabel !== null;
@@ -707,7 +715,7 @@ export async function POST(request: NextRequest) {
             fromVehicleLabel: null,
             toVehicleLabel,
             direction: (insertRow?.direction as string | null) ?? null,
-            zone: (insertRow?.meeting_point as string | null) ?? null,
+            zone: patternZones[index] ?? (insertRow?.meeting_point as string | null) ?? null,
             time: (insertRow?.time as string | null) ?? null,
             vessel: (insertRow?.vessel as string | null) ?? null,
             pax: (insertRow?.pax as number | null) ?? null,

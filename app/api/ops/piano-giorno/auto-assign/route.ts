@@ -21,7 +21,8 @@
 import { loadCollectiveConvocations } from "@/lib/server/collective-convocations";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
-import { isNapoliHotel, hotelGeoQuality, inferZoneFromText } from "@/lib/hotel-geocoding";
+import { isNapoliHotel, hotelGeoQuality } from "@/lib/hotel-geocoding";
+import { hotelOperationalZone, normalizedPlace, operationalZoneFromText } from "@/lib/operational-zone";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { loadVehicleCommitmentsForDate } from "@/lib/server/vehicle-commitments";
 import {
@@ -34,8 +35,9 @@ import { vehicleIntervalsOverlap, vehicleResourceKey } from "@/lib/piano-vehicle
 import { canDriverUseVehicle } from "@/lib/piano-driver-vehicle-eligibility";
 import { assignGlobalPlanner, type GlobalPlannerDriver, type GlobalPlannerUnit, type GlobalPlannerVehicle } from "@/lib/piano-global-planner";
 import { effectiveServiceDisembarkTime } from "@/lib/piano-arrival-time";
-import { extractFeatures, logAssignmentChange, buildAssignmentDecisionFeatures, type CandidateSnapshot } from "@/lib/server/assignment-history";
+import { buildPatternKey, extractFeatures, logAssignmentChange, buildAssignmentDecisionFeatures, type CandidateSnapshot } from "@/lib/server/assignment-history";
 import { loadLearnedPatterns, updateLearnedPatterns } from "@/lib/server/learned-patterns";
+import { computeLearnedAdjustments } from "@/lib/learned-pattern-score";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { auditLog } from "@/lib/server/ops-audit";
 import { sanitizedErrorResponse } from "@/lib/server/api-error";
@@ -57,47 +59,6 @@ function zoneArea(zone: string | null): "nordovest" | "estsud" | "unknown" {
     z.includes("cuotto") || z.includes("citara")
   ) return "nordovest";
   return "unknown";
-}
-
-function normalizedPlace(value: string | null | undefined) {
-  return String(value ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function operationalZoneFromText(value: string | null | undefined): string | null {
-  const text = normalizedPlace(value);
-  if (!text) return null;
-  if (text.includes("san nicola") || text.includes("parroco d abundo") || text.includes("panza")) return "Forio";
-  if (text.includes("mortella") || text === "la villa" || text.includes("hotel la villa")) return "Forio";
-  if (text.includes("nitrodi")) return "Barano";
-  if (text.includes("sant angelo")) return "Serrara Fontana";
-  if (text.includes("casamicciola")) return "Casamicciola";
-  if (text.includes("lacco")) return "Lacco Ameno";
-  if (text.includes("forio")) return "Forio";
-  if (
-    text.includes("ischia") ||
-    text.includes("piazzale trieste") ||
-    text.includes("caffe del direttore") ||
-    text.includes("president") ||
-    text.includes("parco aurora") ||
-    text.includes("re ferdinando") ||
-    text.includes("felix") ||
-    text.includes("cristallo")
-  ) return "Ischia Porto";
-  return inferZoneFromText(value ?? "");
-}
-
-function hotelOperationalZone(hotel: HotelRow | undefined) {
-  if (!hotel) return null;
-  const knownOperationalZone = operationalZoneFromText([hotel.name, hotel.address].filter(Boolean).join(" "));
-  return knownOperationalZone
-    ?? inferZoneFromText(hotel.zone ?? "")
-    ?? operationalZoneFromText(hotel.address)
-    ?? operationalZoneFromText(hotel.name);
 }
 
 function serviceOperationalZone(service: ServiceRow, hotelMap: Map<string, HotelRow>) {
@@ -1613,30 +1574,15 @@ export async function POST(request: NextRequest) {
       }));
 
       // Carica pattern appresi e applica learned_driver_scores per ogni unit
-      const learnedPatterns = await loadLearnedPatterns(auth.admin, tenantId);
-      if (learnedPatterns.length > 0) {
-        const patternMap = new Map<string, Map<string, number>>();
-        for (const lp of learnedPatterns) {
-          const rate = lp.total_count > 0 ? (lp.total_count - lp.correction_count) / lp.total_count : 0;
-          const adjustment = rate >= 0.8 ? -50 : rate >= 0.6 ? -25 : rate < 0.4 ? 50 : 25;
-          const driverMap = patternMap.get(lp.pattern_key) ?? new Map<string, number>();
-          driverMap.set(lp.driver_profile_id, adjustment);
-          patternMap.set(lp.pattern_key, driverMap);
-        }
+      const patternMap = computeLearnedAdjustments(await loadLearnedPatterns(auth.admin, tenantId));
+      if (patternMap.size > 0) {
         for (let i = 0; i < gpUnits.length; i++) {
           const unit = gpUnits[i]!;
           const draft = drafts[i]!;
           const firstService = draft.serviceIds.length > 0 ? serviceMap.get(draft.serviceIds[0]!) : null;
           const hotel = firstService?.hotel_id ? hotelMap.get(firstService.hotel_id) : null;
           const zone = hotel?.zone ?? draft.zoneLabel;
-          const startMin = timeToMin(draft.time);
-          const h = Math.floor(startMin / 60);
-          const slot = h >= 6 && h < 12 ? "mattina" : h >= 12 && h < 16 ? "pomeriggio" : h >= 16 && h < 20 ? "sera" : "notte";
-          const category = draft.isNavetta
-            ? (draft.direction === "arrival" ? "navetta_arrivo" : "navetta_partenza")
-            : (draft.direction === "arrival" ? "arrivo" : "partenza");
-          const vessel = firstService?.vessel ?? null;
-          const patternKey = `${category}:${zone ?? "*"}:${slot}:${vessel ?? "*"}`;
+          const patternKey = buildPatternKey({ direction: draft.direction, isNavetta: draft.isNavetta, zone, time: draft.time });
           const driverMap = patternMap.get(patternKey);
           if (driverMap) unit.learned_driver_scores = Object.fromEntries(driverMap);
         }
