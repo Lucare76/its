@@ -42,7 +42,7 @@ jobs:
         if: env.HAS_SUPABASE_CONFIG == 'true'
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
 
       - name: Verify generated Supabase types
         if: env.HAS_SUPABASE_CONFIG == 'true'
