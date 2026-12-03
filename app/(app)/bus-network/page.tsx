@@ -2448,11 +2448,11 @@ export default function BusNetworkPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={() => void autoAssign()} disabled={saving}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-indigo-200 hover:from-blue-700 hover:to-violet-700 disabled:opacity-40">
+              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-40">
               ⚡ Auto-assegna
             </button>
             <button onClick={() => void optimizeStopGrouping()} disabled={saving}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-emerald-100 hover:from-teal-600 hover:to-emerald-600 disabled:opacity-40"
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:from-teal-600 hover:to-emerald-600 disabled:opacity-40"
               title="Raggruppa passeggeri della stessa fermata sullo stesso bus">
               🔀 Ottimizza fermate
             </button>
@@ -2469,7 +2469,7 @@ export default function BusNetworkPage() {
                   });
                 }}
                 disabled={saving}
-                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-gradient-to-r from-violet-600 to-indigo-600 shadow-indigo-200 hover:from-violet-700 hover:to-indigo-700"}`}
+                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-indigo-600 hover:bg-indigo-700"}`}
               >
                 {smistamentoConfirm ? "⚠ Conferma smistamento" : smistamentoBusUnitIds.length > 0 ? `⚡ Smista ${smistamentoBusUnitIds.length} bus` : "⚡ Smista per zona"}
               </button>
@@ -2483,7 +2483,7 @@ export default function BusNetworkPage() {
                   void post("smista_ischia", { date, direction: "departure" });
                 }}
                 disabled={saving}
-                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-200 hover:from-emerald-700 hover:to-teal-700"}`}
+                className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-emerald-700 hover:bg-emerald-800"}`}
               >
                 {smistamentoConfirm ? "Conferma raccolta" : "Raccolta per smistamento"}
               </button>
@@ -2503,11 +2503,11 @@ export default function BusNetworkPage() {
         {/* Direction */}
         <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1">
           <button onClick={() => setDirection("arrival")}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${direction === "arrival" ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-200" : "text-slate-600 hover:bg-white"}`}>
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${direction === "arrival" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}>
             🚌 Andata (Nord → Sud)
           </button>
           <button onClick={() => setDirection("departure")}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${direction === "departure" ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-indigo-200" : "text-slate-600 hover:bg-white"}`}>
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${direction === "departure" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}>
             🏠 Ritorno (Sud → Nord)
           </button>
         </div>
@@ -2844,7 +2844,7 @@ export default function BusNetworkPage() {
                             void post("smista_ischia", { date, direction: "departure" });
                           }}
                           disabled={saving}
-                          className={`rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-200 hover:from-emerald-700 hover:to-teal-700"}`}
+                          className={`rounded-xl px-4 py-2 text-sm font-bold text-white shadow-lg disabled:opacity-40 ${smistamentoConfirm ? "bg-rose-600 shadow-rose-100 hover:bg-rose-700" : "bg-emerald-700 hover:bg-emerald-800"}`}
                         >
                           {smistamentoConfirm ? "Conferma raccolta" : "Raccolta per smistamento"}
                         </button>
@@ -3115,7 +3115,7 @@ export default function BusNetworkPage() {
                       onClick={() => setSelectedBusUnitId(isSelected ? null : unit.id)}
                       className={`relative flex w-96 flex-shrink-0 flex-col rounded-2xl border bg-white shadow-sm transition-all cursor-pointer ${
                         isSelected ? "border-indigo-500 ring-2 ring-indigo-200" :
-                        dragOverUnitId === unit.id ? "border-indigo-400 bg-indigo-50 shadow-indigo-100" :
+                        dragOverUnitId === unit.id ? "border-indigo-400 bg-indigo-50" :
                         isClosed ? "border-slate-200 opacity-60" :
                         isFull ? "border-rose-300" :
                         isLow ? "border-amber-300" : "border-slate-200"

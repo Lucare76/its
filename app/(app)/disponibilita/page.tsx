@@ -511,7 +511,7 @@ export default function DisponibilitaPage() {
           <button type="button" onClick={() => setDate(shiftIsoDate(date, 1))} className="btn-secondary h-11 w-11 p-0 text-xl" aria-label="Giorno successivo">›</button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={confirming || loading} onClick={() => void handleConfirm()} className={`h-11 rounded-xl px-5 text-sm font-bold shadow-sm transition disabled:opacity-60 ${confirmed ? "border border-emerald-300 bg-white text-emerald-700" : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-200"}`}>
+          <button type="button" disabled={confirming || loading} onClick={() => void handleConfirm()} className={`h-11 rounded-xl px-5 text-sm font-bold shadow-sm transition disabled:opacity-60 ${confirmed ? "border border-emerald-300 bg-white text-emerald-700" : "bg-indigo-600 text-white"}`}>
             {confirming ? "Salvataggio..." : confirmed ? "✓ Disponibilità confermata" : "✓ Conferma disponibilità"}
           </button>
           <Link href="/piano-giorno" className="btn-secondary flex h-11 items-center px-5">▣ Piano del Giorno</Link>

@@ -460,7 +460,7 @@ export default function NavetteHotelPage() {
           ) : (
             groups.map((group) => (
               <article key={group.hotelId} className="rounded-[28px] border border-slate-200 bg-white shadow-sm">
-                <header className="flex flex-col gap-3 rounded-t-[28px] border-b border-slate-100 bg-gradient-to-r from-indigo-50 via-white to-emerald-50 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <header className="flex flex-col gap-3 rounded-t-[28px] border-b border-slate-100 bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-2xl font-black uppercase tracking-tight">{group.hotelName}</h2>
@@ -504,7 +504,7 @@ export default function NavetteHotelPage() {
                               className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold outline-none focus:border-indigo-400"
                             />
                           </label>
-                          <button type="button" onClick={() => void saveAssignment(service)} disabled={savingId === service.id} className="h-11 w-full rounded-2xl bg-indigo-600 px-4 text-sm font-black text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60 print:hidden">
+                          <button type="button" onClick={() => void saveAssignment(service)} disabled={savingId === service.id} className="h-11 w-full rounded-2xl bg-indigo-600 px-4 text-sm font-black text-white shadow-sm hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60 print:hidden">
                             {savingId === service.id ? "Salvo..." : "Salva"}
                           </button>
                         </div>

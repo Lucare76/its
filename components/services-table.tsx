@@ -503,7 +503,7 @@ export function ServicesTable({ hotels, memberships, refreshToken = 0 }: Service
         </div>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-        <button type="button" onClick={resetOperationalFilters} className="group rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-[0_14px_34px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_18px_42px_rgba(37,99,235,0.10)]">
+        <button type="button" onClick={resetOperationalFilters} className="group rounded-3xl border border-slate-200 bg-white p-4 text-left shadow-[0_14px_34px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:border-blue-200 hover:">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-lg text-blue-700">▣</span>
           <p className="mt-3 text-sm font-bold text-slate-500">Totale visibili</p>
           <p className="text-3xl font-black tracking-tight text-slate-950">{formatStat(filteredOperationalStats.totale)}</p>
