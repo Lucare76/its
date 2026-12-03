@@ -135,22 +135,35 @@ export default function LoginPage() {
         setMessage("Supabase non configurato: login non disponibile.");
         return;
       }
-      const resolveResponse = await fetch("/api/auth/resolve-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier: normalizeIdentifier(identifier) })
-      });
-      const resolveBody = (await resolveResponse.json().catch(() => null)) as { email?: string; error?: string } | null;
-      if (!resolveResponse.ok || !resolveBody?.email) {
-        setMessage(resolveBody?.error ?? "Login non riuscito: username o email non validi.");
-        return;
-      }
-
+      const loginIdentifier = normalizeIdentifier(identifier);
       setAuthPersistence(rememberMe ? "local" : "session");
-      const { error } = await supabase.auth.signInWithPassword({ email: resolveBody.email, password });
-      if (error) {
-        setMessage(`Login non riuscito: ${error.message}`);
-        return;
+      if (loginIdentifier.includes("@")) {
+        const { error } = await supabase.auth.signInWithPassword({ email: loginIdentifier, password });
+        if (error) {
+          setMessage(`Login non riuscito: ${error.message}`);
+          return;
+        }
+      } else {
+        // Username: il login avviene sul server, l'email non arriva mai al browser.
+        const loginResponse = await fetch("/api/auth/username-login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: loginIdentifier, password })
+        });
+        const loginBody = (await loginResponse.json().catch(() => null)) as
+          { access_token?: string; refresh_token?: string; error?: string } | null;
+        if (!loginResponse.ok || !loginBody?.access_token || !loginBody.refresh_token) {
+          setMessage(`Login non riuscito: ${loginBody?.error ?? "credenziali non valide."}`);
+          return;
+        }
+        const { error } = await supabase.auth.setSession({
+          access_token: loginBody.access_token,
+          refresh_token: loginBody.refresh_token
+        });
+        if (error) {
+          setMessage(`Login non riuscito: ${error.message}`);
+          return;
+        }
       }
       const sessionReady = await ensureSessionReady();
       if (!sessionReady) {
