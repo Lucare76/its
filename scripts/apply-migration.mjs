@@ -35,7 +35,7 @@ async function query(sql) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${projectId}/database/query`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ query: sql }),
+    body: JSON.stringify({ query: sql, read_only: false }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 2000)}`);
