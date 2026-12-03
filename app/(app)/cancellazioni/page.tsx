@@ -182,7 +182,7 @@ export default function CancellazioniPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 shadow-sm">▣ Esporta Excel</button>
           <button className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 shadow-sm">🖨️ Stampa</button>
-          <button className="rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-blue-500/20">＋ Nuova cancellazione</button>
+          <button className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-extrabold text-white shadow-sm">＋ Nuova cancellazione</button>
         </div>
       </div>
 
@@ -270,7 +270,7 @@ export default function CancellazioniPage() {
                     {needsAction && (
                       <button
                         onClick={() => openModal(req)}
-                        className="rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-4 py-2 text-xs font-extrabold text-white shadow-lg shadow-blue-500/20 transition"
+                        className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition"
                       >
                         {req.status === "pending_review"
                           ? "Gestisci"

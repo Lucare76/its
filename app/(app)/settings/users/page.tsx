@@ -829,7 +829,7 @@ export default function SettingsUsersPage() {
         ) : (
           <div className="grid gap-3 2xl:grid-cols-2">
             {pendingAccessRequests.map((request) => (
-              <article key={`pending-${request.id}`} className="rounded-3xl border border-border bg-gradient-to-br from-white to-slate-50/90 p-5 shadow-sm">
+              <article key={`pending-${request.id}`} className="rounded-3xl border border-border bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-base font-semibold text-text">{request.full_name}</p>
@@ -928,7 +928,7 @@ export default function SettingsUsersPage() {
         ) : (
           <div className="space-y-3">
             {sortedMemberships.map((membership) => (
-              <article key={`tenant-user-${membership.user_id}`} className="overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-white to-slate-50/90 p-5 shadow-sm">
+              <article key={`tenant-user-${membership.user_id}`} className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
