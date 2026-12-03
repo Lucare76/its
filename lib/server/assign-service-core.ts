@@ -22,6 +22,7 @@ import { vehicleIntervalsOverlap } from "@/lib/piano-vehicle-timeline";
 import { effectiveServiceDisembarkTime, minutesFromHHMM } from "@/lib/piano-arrival-time";
 import { extractFeatures, logAssignmentChange, buildAssignmentDecisionFeatures, type CandidateSnapshot } from "@/lib/server/assignment-history";
 import { updateLearnedPatterns } from "@/lib/server/learned-patterns";
+import { loadServicePatternZone } from "@/lib/server/pattern-zone";
 import { recordServiceAuditEvent, SERVICE_AUDIT_EVENT_TYPES, SERVICE_AUDIT_SOURCES } from "@/lib/server/service-audit-events";
 
 export type AssignServiceOutcome = { status: number; body: Record<string, unknown> };
@@ -960,6 +961,7 @@ export async function assignServiceCore(admin: SupabaseClient, params: AssignSer
     const driverFields = driverChanged
       ? { fromDriverProfileId: prevDriverProfileId, toDriverProfileId: newDriverProfileId }
       : {};
+    const patternZone = await loadServicePatternZone(admin, tenantId, service);
     const baseFeatures = extractFeatures({
       serviceDate: date,
       changeType,
@@ -967,7 +969,7 @@ export async function assignServiceCore(admin: SupabaseClient, params: AssignSer
       fromVehicleLabel: prevVehicleLabel,
       toVehicleLabel: newVehicleLabel,
       direction: service.direction as string | null,
-      zone: service.meeting_point as string | null,
+      zone: patternZone,
       time: service.time as string | null,
       vessel: (service.vessel as string | null) ?? (service.barca_compagnia as string | null) ?? null,
       pax: (service.pax as number | null) ?? null,

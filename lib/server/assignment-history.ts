@@ -101,11 +101,29 @@ function macroCategory(direction?: string | null, isNavetta?: boolean): string {
   return direction === "arrival" ? "arrivo" : "partenza";
 }
 
+/**
+ * Chiave del pattern appreso: categoria:zona:fascia:nave. La nave resta "*"
+ * di proposito: Auto assegna l'ha sempre registrata così e con poche
+ * centinaia di osservazioni dividere anche per compagnia lascerebbe ogni
+ * pattern sotto la soglia minima. Chi registra e chi legge DEVONO usare
+ * questa funzione, altrimenti le chiavi non coincidono.
+ */
+export function buildPatternKey(input: {
+  direction?: string | null;
+  isNavetta?: boolean;
+  zone?: string | null;
+  time?: string | null;
+}): string {
+  const category = macroCategory(input.direction, input.isNavetta);
+  const slot = input.time ? timeSlot(input.time) : null;
+  return `${category}:${input.zone || "*"}:${slot ?? "*"}:*`;
+}
+
 export function extractFeatures(input: FeatureInput): Record<string, unknown> {
   const date = new Date(input.serviceDate);
   const category = macroCategory(input.direction, input.isNavetta);
   const slot = input.time ? timeSlot(input.time) : null;
-  const patternKey = `${category}:${input.zone ?? "*"}:${slot ?? "*"}:${input.vessel ?? "*"}`;
+  const patternKey = buildPatternKey(input);
 
   return {
     change_type: input.changeType,
