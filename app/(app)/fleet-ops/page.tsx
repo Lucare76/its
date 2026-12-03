@@ -489,10 +489,10 @@ export default function FleetOpsPage() {
               </button>
             ))}
           </div>
-          {/* Table */}
-          <div className="overflow-x-auto">
+          {/* Table: scorre dentro il riquadro, così l'intestazione resta visibile */}
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full min-w-[800px] table-auto whitespace-nowrap text-sm">
-              <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-400">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-400 shadow-[0_1px_0_0_rgb(226_232_240)]">
                 <tr>
                   <th className="px-3 py-2">Veicolo</th>
                   <th className="px-3 py-2">Taglia / Posti</th>
