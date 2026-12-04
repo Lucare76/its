@@ -33,6 +33,7 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
   const [year, setYear] = useState("");
 
   const [deviceForm, setDeviceForm] = useState({ device_code: "", contract_ref: "", assigned_on: today(), note: "" });
+  const [editingDevice, setEditingDevice] = useState<{ id: string; contract_ref: string; assigned_on: string; note: string } | null>(null);
   const [invoiceForm, setInvoiceForm] = useState({ invoice_number: "", invoice_date: today(), period_from: "", period_to: "", amount: "", device_id: "", note: "" });
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [cardChoice, setCardChoice] = useState("");
@@ -100,6 +101,17 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
   async function addDevice() {
     const result = await run("device_add", { ...deviceForm, vehicle_id: vehicleId }, "Telepass aggiunto.");
     if (result.ok) setDeviceForm({ device_code: "", contract_ref: "", assigned_on: today(), note: "" });
+  }
+
+  async function saveDeviceEdit() {
+    if (!editingDevice) return;
+    const result = await run("device_update", editingDevice, "Telepass aggiornato.");
+    if (result.ok) setEditingDevice(null);
+  }
+
+  async function deleteDeviceHistory(device: Device) {
+    if (!window.confirm(`Eliminare dallo storico la voce ${device.device_code} (${fmtDate(device.assigned_on)} → ${fmtDate(device.removed_on)})? Non si può annullare.`)) return;
+    await run("device_delete_history", { id: device.id }, "Voce eliminata dallo storico.");
   }
 
   async function removeDevice(device: Device) {
@@ -188,7 +200,37 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
                     <p className="text-xs font-medium text-blue-700">Abbinato anche a: {d.shared_vehicle_ids.map((id) => vehicleName(id)).join(", ")}</p>
                   ) : null}
                 </div>
-                <button type="button" disabled={busy} onClick={() => void removeDevice(d)} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Togli dal mezzo</button>
+                <div className="flex gap-2">
+                  <button type="button" disabled={busy}
+                    onClick={() => setEditingDevice({ id: d.id, contract_ref: d.contract_ref ?? "", assigned_on: d.assigned_on, note: d.note ?? "" })}
+                    className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Modifica</button>
+                  <button type="button" disabled={busy} onClick={() => void removeDevice(d)} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Togli dal mezzo</button>
+                </div>
+                {editingDevice?.id === d.id ? (
+                  <div className="mt-2 grid w-full gap-3 rounded-lg border border-blue-100 bg-blue-50/50 p-3 sm:grid-cols-4">
+                    <label className={label}>Contratto
+                      <input className={input} value={editingDevice.contract_ref}
+                        onChange={(e) => setEditingDevice((f) => (f ? { ...f, contract_ref: e.target.value } : f))} />
+                    </label>
+                    <label className={label}>Montato dal *
+                      <DateInput className={input} value={editingDevice.assigned_on}
+                        onChange={(iso) => setEditingDevice((f) => (f ? { ...f, assigned_on: iso } : f))} />
+                    </label>
+                    <label className={label}>Nota
+                      <input className={input} value={editingDevice.note}
+                        onChange={(e) => setEditingDevice((f) => (f ? { ...f, note: e.target.value } : f))} />
+                    </label>
+                    <div className="flex items-end gap-2">
+                      <button type="button" disabled={busy || !editingDevice.assigned_on} onClick={() => void saveDeviceEdit()}
+                        className={`${btn} flex-1 bg-blue-600 text-white hover:bg-blue-700`}>Salva</button>
+                      <button type="button" disabled={busy} onClick={() => setEditingDevice(null)}
+                        className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Annulla</button>
+                    </div>
+                    {d.shared_vehicle_ids && d.shared_vehicle_ids.length > 0 ? (
+                      <p className="text-xs text-blue-700 sm:col-span-4">Il contratto viene aggiornato anche su: {d.shared_vehicle_ids.map((id) => vehicleName(id)).join(", ")}.</p>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -216,7 +258,11 @@ export function VehicleTelepassCards({ vehicleId, onMessage }: { vehicleId: stri
             <summary className="cursor-pointer font-semibold">Storico dispositivi</summary>
             <ul className="mt-2 space-y-1">
               {devices.filter((d) => d.removed_on).map((d) => (
-                <li key={d.id}><span className="font-mono">{d.device_code}</span> · {fmtDate(d.assigned_on)} → {fmtDate(d.removed_on)}</li>
+                <li key={d.id} className="flex flex-wrap items-center gap-2">
+                  <span><span className="font-mono">{d.device_code}</span> · {fmtDate(d.assigned_on)} → {fmtDate(d.removed_on)}{d.contract_ref ? ` · contratto ${d.contract_ref}` : ""}</span>
+                  <button type="button" disabled={busy} onClick={() => void deleteDeviceHistory(d)}
+                    className="rounded border border-red-200 px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50">Elimina voce</button>
+                </li>
               ))}
             </ul>
           </details>
