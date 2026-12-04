@@ -24,6 +24,13 @@ const schemas = {
     note: optionalText(500),
   }),
   device_remove: z.object({ id: uuid, removed_on: isoDate }),
+  device_update: z.object({
+    id: uuid,
+    contract_ref: optionalText(80),
+    assigned_on: isoDate,
+    note: optionalText(500),
+  }),
+  device_delete_history: z.object({ id: uuid }),
   invoice_create: z.object({
     vehicle_id: uuid,
     device_id: uuid.nullable().optional(),
@@ -151,6 +158,53 @@ export async function POST(request: NextRequest) {
     if (String(data.removed_on) < String(device.assigned_on)) return NextResponse.json({ error: "La data di rimozione è prima dell'installazione." }, { status: 400 });
     const { error } = await db.from("vehicle_telepass_devices").update({ removed_on: data.removed_on })
       .eq("tenant_id", tenantId).eq("id", device.id).is("removed_on", null);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  // Correzione dei dati di un apparato già salvato (contratto, data, nota),
+  // senza toglierlo e rimetterlo: niente voci doppie nello storico. Il
+  // contratto è dell'apparato, quindi vale anche per l'eventuale seconda
+  // targa su cui è attivo lo stesso codice.
+  if (action === "device_update") {
+    const { data: device } = await db.from("vehicle_telepass_devices").select("id, device_code, removed_on")
+      .eq("tenant_id", tenantId).eq("id", data.id).maybeSingle();
+    if (!device) return NextResponse.json({ error: "Dispositivo non trovato." }, { status: 404 });
+    if (device.removed_on && String(data.assigned_on) > String(device.removed_on)) {
+      return NextResponse.json({ error: "La data di montaggio è dopo la rimozione." }, { status: 400 });
+    }
+    const { error } = await db.from("vehicle_telepass_devices")
+      .update({ contract_ref: data.contract_ref, assigned_on: data.assigned_on, note: data.note })
+      .eq("tenant_id", tenantId).eq("id", device.id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!device.removed_on) {
+      const { data: twins } = await db.from("vehicle_telepass_devices").select("id, device_code")
+        .eq("tenant_id", tenantId).is("removed_on", null).neq("id", device.id);
+      const sameCode = ((twins ?? []) as Array<{ id: string; device_code: string }>)
+        .filter((row) => normalizeTelepassCode(row.device_code) === normalizeTelepassCode(device.device_code))
+        .map((row) => row.id);
+      if (sameCode.length > 0) {
+        const { error: twinError } = await db.from("vehicle_telepass_devices")
+          .update({ contract_ref: data.contract_ref }).eq("tenant_id", tenantId).in("id", sameCode);
+        if (twinError) return NextResponse.json({ error: twinError.message }, { status: 500 });
+      }
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  // Elimina una voce dello storico (apparato già tolto) inserita per errore,
+  // per esempio la copia nata togliendo e rimettendo lo stesso apparato.
+  // Un apparato attivo non si elimina: va prima tolto dal mezzo.
+  if (action === "device_delete_history") {
+    const { data: device } = await db.from("vehicle_telepass_devices").select("id, removed_on")
+      .eq("tenant_id", tenantId).eq("id", data.id).maybeSingle();
+    if (!device) return NextResponse.json({ error: "Dispositivo non trovato." }, { status: 404 });
+    if (!device.removed_on) return NextResponse.json({ error: "Un Telepass attivo non si elimina: toglilo prima dal mezzo." }, { status: 409 });
+    const { count } = await db.from("vehicle_telepass_invoices").select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId).eq("device_id", device.id);
+    if ((count ?? 0) > 0) return NextResponse.json({ error: "Ci sono fatture collegate a questo apparato: non si può eliminare." }, { status: 409 });
+    const { error } = await db.from("vehicle_telepass_devices").delete()
+      .eq("tenant_id", tenantId).eq("id", device.id).not("removed_on", "is", null);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
