@@ -335,7 +335,7 @@ export default function OperatorDashboardPage() {
           <div className="mt-4 flex flex-col gap-2 lg:flex-row">
             <input value={operationsQuery} onChange={(event) => { setOperationsQuery(event.target.value); setOperationsPage(1); }} className="input-saas min-w-0 flex-1" placeholder="Cerca cliente, hotel, corsa…" />
             <div className="flex flex-wrap gap-2">
-              {([['all', `Tutti ${todayInstances.length}`], ['arrival', `Arrivi ${todayArrivals}`], ['departure', `Partenze ${todayDepartures}`]] as const).map(([value, label]) => (
+              {([['all', `${serviceView === "shuttles" ? "Tutte le navette" : "Tutti i transfer"} ${todayInstances.length}`], ['arrival', `Arrivi ${todayArrivals}`], ['departure', `Partenze ${todayDepartures}`]] as const).map(([value, label]) => (
                 <button key={value} type="button" onClick={() => { setDirectionFilter(value); setOperationsPage(1); }} className={directionFilter === value ? "btn-primary px-3 py-2 text-xs" : "btn-secondary px-3 py-2 text-xs"}>{label}</button>
               ))}
               <button type="button" onClick={() => { setServiceView((view) => view === "transfers" ? "shuttles" : "transfers"); setOperationsPage(1); }} className={serviceView === "shuttles" ? "btn-primary px-3 py-2 text-xs" : "btn-secondary px-3 py-2 text-xs"}>{serviceView === "shuttles" ? "Mostra transfer" : `Navette ${shuttleInstancesCount}`}</button>

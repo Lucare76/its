@@ -1906,10 +1906,6 @@ td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
                         </>
                       )}
 
-                      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                        Upload documento collegato: il backend supporta `document_path` per i documenti compliance, ma questa pagina per ora non gestisce ancora l&apos;upload diretto del file.
-                      </div>
-
                       <div className="flex gap-2 pt-1">
                         <button type="button" onClick={handleSave} disabled={saving} className="btn-primary flex-1">
                           {saving ? "Salvataggio..." : "Salva"}
