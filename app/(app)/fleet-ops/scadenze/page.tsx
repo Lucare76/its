@@ -1895,15 +1895,9 @@ td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
                               <input type="date" className="input" value={tachographForm.expiry_date} onChange={(e) => setTachographForm((f) => ({ ...f, expiry_date: e.target.value }))} />
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className="label">Centro taratura</label>
-                              <input className="input" value={tachographForm.center} onChange={(e) => setTachographForm((f) => ({ ...f, center: e.target.value }))} />
-                            </div>
-                            <div>
-                              <label className="label">N. certificato</label>
-                              <input className="input" value={tachographForm.certificate_number} onChange={(e) => setTachographForm((f) => ({ ...f, certificate_number: e.target.value }))} />
-                            </div>
+                          <div>
+                            <label className="label">Centro taratura</label>
+                            <input className="input" value={tachographForm.center} onChange={(e) => setTachographForm((f) => ({ ...f, center: e.target.value }))} />
                           </div>
                           <div>
                             <label className="label">Note</label>
@@ -2029,9 +2023,9 @@ function RecordList({ tab, records, roadTaxEntry }: RecordListProps) {
                   : ""}
               </div>
             )}
-            {tab === "tachograph" && (!!row.center || !!row.certificate_number) && (
+            {tab === "tachograph" && !!row.center && (
               <div className="mt-1 text-xs text-slate-500">
-                {row.center ? `Centro: ${row.center as string}` : ""}{row.center && row.certificate_number ? " · " : ""}{row.certificate_number ? `Certificato: ${row.certificate_number as string}` : ""}
+                {`Centro: ${row.center as string}`}
               </div>
             )}
             {tab === "insurance" && !!row.suspended_from && !!row.suspended_until && (
