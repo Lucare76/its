@@ -51,15 +51,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <Script id="theme-init" strategy="beforeInteractive">
           {`
             try {
-              const saved = localStorage.getItem('it-theme');
+              // Modalità scura disattivata: sempre tema chiaro.
               const root = document.documentElement;
-              if (saved === 'dark') {
-                root.classList.add('dark');
-                root.classList.remove('light');
-              } else {
-                root.classList.remove('dark');
-                root.classList.add('light');
-              }
+              root.classList.remove('dark');
+              root.classList.add('light');
+              localStorage.removeItem('it-theme');
             } catch {}
           `}
         </Script>
