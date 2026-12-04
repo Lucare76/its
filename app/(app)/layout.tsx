@@ -955,7 +955,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
         <div className="overflow-hidden rounded-[26px] border border-slate-800 bg-[#082b4c] p-3 shadow-[0_18px_45px_rgba(8,43,76,0.22)]">
 
           {/* Brand + collapse */}
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl bg-white px-2.5 py-2.5">
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl px-2.5 py-3 text-white" style={{ background: "linear-gradient(135deg,#0b365d,#312e81,#5b21b6)" }}>
             {!collapsed ? (
               <div className="min-w-0 flex-1 px-1 py-1">
                 <Image src="/Logo its.png" alt="Ischia Transfer Service" width={174} height={56} className="h-auto w-full object-contain" priority unoptimized />
@@ -968,7 +968,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
             <button
               type="button"
               onClick={() => setCollapsed((prev) => !prev)}
-              className="flex-shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              className="flex-shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white/80 transition-colors hover:bg-white/25 hover:text-white"
               title={collapsed ? "Espandi menu" : "Comprimi menu"}
               aria-label={collapsed ? "Espandi menu" : "Comprimi menu"}
             >
