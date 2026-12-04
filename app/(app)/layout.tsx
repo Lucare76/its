@@ -963,7 +963,7 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
           <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl bg-white px-2.5 py-2.5">
             {!collapsed ? (
               <div className="min-w-0 flex-1 px-1 py-1">
-                <Image src="/Logo its.png" alt="Ischia Transfer Service" width={174} height={56} className="h-auto w-full object-contain" priority />
+                <Image src="/Logo its.png" alt="Ischia Transfer Service" width={174} height={56} className="h-auto w-full object-contain" priority unoptimized />
               </div>
             ) : (
               <div className="mx-auto flex h-9 w-9 items-center justify-center overflow-hidden">
