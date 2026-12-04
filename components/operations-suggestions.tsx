@@ -110,6 +110,8 @@ export function OperationsSuggestions({ refreshIntervalMs = 30_000, maxItems = 6
   const [resolveCandidate, setResolveCandidate] = useState<Suggestion | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [lastArchived, setLastArchived] = useState<Suggestion | null>(null);
+  const [inlinePhone, setInlinePhone] = useState("");
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   const activeSuggestions = useMemo(
     () =>
@@ -306,6 +308,41 @@ export function OperationsSuggestions({ refreshIntervalMs = 30_000, maxItems = 6
     setGuidedSuggestion(suggestion);
     setWizardStep(1);
     setMessage(null);
+    setInlinePhone("");
+    setInlineError(null);
+  };
+
+  // Correzione diretta del telefono dalla guida: salva sul servizio (stesso
+  // endpoint della scheda servizio, con log modifiche e gamba A/R collegata).
+  const saveInlinePhone = async (suggestion: Suggestion) => {
+    const serviceId = suggestion.action_payload.service_id;
+    const phone = inlinePhone.trim();
+    if (!serviceId) return;
+    if (phone.replace(/\D/g, "").length < 6) {
+      setInlineError("Inserisci un numero di telefono valido.");
+      return;
+    }
+    const token = await getAccessToken();
+    if (!token) {
+      setInlineError("Sessione non valida.");
+      return;
+    }
+    setExecutingId(suggestion.id);
+    setInlineError(null);
+    const response = await fetch(`/api/ops/services/${serviceId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ phone })
+    });
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    setExecutingId(null);
+    if (!response.ok) {
+      setInlineError(body?.error ?? "Telefono non salvato.");
+      return;
+    }
+    setMessage(`Telefono salvato per ${suggestion.action_payload.customer_name ?? "il cliente"}.`);
+    setWizardStep(3);
+    await load();
   };
 
   const closeWizard = () => {
@@ -368,6 +405,38 @@ export function OperationsSuggestions({ refreshIntervalMs = 30_000, maxItems = 6
                       {guidedAction.warning}
                     </div>
                   </div>
+                  {guidedSuggestion.action_payload.inline_fix === "phone" ? (
+                    <form
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 p-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void saveInlinePhone(guidedSuggestion);
+                      }}
+                    >
+                      <label htmlFor="inline-phone" className="text-sm font-semibold text-slate-900">Correggi da qui</label>
+                      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                        <input
+                          id="inline-phone"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="off"
+                          value={inlinePhone}
+                          onChange={(event) => setInlinePhone(event.target.value)}
+                          placeholder="Telefono cliente, es. 333 1234567"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                        />
+                        <button
+                          type="submit"
+                          disabled={executingId === guidedSuggestion.id || !inlinePhone.trim()}
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {executingId === guidedSuggestion.id ? "Salvataggio..." : "Salva telefono"}
+                        </button>
+                      </div>
+                      {inlineError ? <p className="mt-2 text-sm text-red-700">{inlineError}</p> : null}
+                      <p className="mt-2 text-xs text-slate-600">Il numero viene salvato su questo servizio, con traccia nel registro modifiche. Per altri dati usa Continua e apri la scheda.</p>
+                    </form>
+                  ) : null}
                   <div className="rounded-lg border border-slate-200 bg-white p-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Passi consigliati</p>
                     <ol className="mt-2 space-y-2 text-sm text-slate-700">

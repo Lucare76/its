@@ -16,6 +16,8 @@ export type SuggestionActionPayload = {
   hotel_id?: string;
   date?: string;
   direction?: Service["direction"];
+  /** Dato correggibile direttamente dalla guida, senza aprire la scheda. */
+  inline_fix?: "phone";
 };
 
 export type Suggestion = {
@@ -49,6 +51,23 @@ export type OperationBus = {
   direction?: Service["direction"];
   source: "assignment" | "bus_lot" | "service";
 };
+
+const GEO_ISSUE_TEXT: Record<string, string> = {
+  missing_coordinates: "mancano le coordinate",
+  outside_operational_area: "è fuori dall'area operativa",
+  outside_ischia: "ha coordinate fuori da Ischia",
+  default_centroid: "ha coordinate generiche (centro della zona)",
+  zone_coordinate_mismatch: "le coordinate non corrispondono alla zona indicata",
+  incomplete_address: "l'indirizzo è incompleto",
+};
+
+function geoIssueText(status: string | null | undefined, issues: string[]): string {
+  const texts = issues.map((issue) => GEO_ISSUE_TEXT[issue]).filter(Boolean);
+  if (texts.length > 0) return texts.join(", ");
+  if (status === "missing") return "mancano le coordinate";
+  if (status === "generic") return "ha coordinate generiche";
+  return "posizione da verificare";
+}
 
 const PRIORITY_WEIGHT: Record<SuggestionPriority, number> = {
   critical: 4,
@@ -255,13 +274,17 @@ export function generateSuggestions(state: OperationsSuggestionState): Suggestio
   for (const service of activeServices) {
     const hotel = hotelsById.get(service.hotel_id);
     const hotelGeo = hotel ? hotelGeoQuality(hotel) : null;
-    if (hotel && (hotel.geo_status === "missing" || hotel.geo_status === "generic" || hotelGeo?.routeUsable === false)) {
+    // Un hotel di Napoli con coordinate verificate non è un errore: è fuori
+    // dall'isola per natura (ritiri in terraferma). Niente avviso quotidiano.
+    const onlyMainland = hotel?.geo_status === "verified"
+      && (hotelGeo?.issues ?? []).every((issue) => issue === "outside_operational_area");
+    if (hotel && !onlyMainland && (hotel.geo_status === "missing" || hotel.geo_status === "generic" || hotelGeo?.routeUsable === false)) {
       suggestions.push(makeSuggestion({
         id: stableId(["suggestion", "geo", hotel.id, hotel.geo_status]),
         type: "geo_issue",
         priority: "medium",
         title: "Hotel da verificare sulla mappa",
-        description: `${hotel.name} ha geocoding ${hotel.geo_status ?? "non verificato"}. Verifica le coordinate prima del giro.`,
+        description: `${hotel.name}: ${geoIssueText(hotel.geo_status, hotelGeo?.issues ?? [])}. Verifica le coordinate prima del giro.`,
         action_label: "Apri hotel",
         action_payload: { action: "open_hotel", hotel_id: hotel.id, service_id: service.id }
       }, state));
@@ -284,7 +307,7 @@ export function generateSuggestions(state: OperationsSuggestionState): Suggestio
         title: "Telefono cliente mancante",
         description: `${service.customer_name || "Cliente"} non ha un telefono salvato. Recuperalo prima di inviare reminder o aggiornamenti.`,
         action_label: "Apri servizio",
-        action_payload: { action: "open_service", service_id: service.id, customer_name: service.customer_name ?? undefined }
+        action_payload: { action: "open_service", service_id: service.id, customer_name: service.customer_name ?? undefined, inline_fix: "phone" }
       }, state));
     }
   }
