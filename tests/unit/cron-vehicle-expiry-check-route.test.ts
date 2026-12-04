@@ -18,7 +18,7 @@ vi.mock("@supabase/supabase-js", () => ({
     from: (table: string) => {
       const result = { data: mocks.tables[table] ?? [], error: null };
       const chain: Record<string, unknown> = {
-        select: () => chain, eq: () => chain, not: () => chain, gte: () => chain,
+        select: () => chain, eq: () => chain, not: () => chain, gte: () => chain, is: () => chain,
         insert: (row: Record<string, unknown>) => { mocks.inserts.push({ table, row }); return Promise.resolve({ error: null }); },
         then: (resolve: (value: typeof result) => unknown) => Promise.resolve(result).then(resolve),
       };
@@ -149,5 +149,17 @@ describe("GET /api/cron/vehicle-expiry-check", () => {
     expect(await res.json()).toMatchObject({ dry_run: true, alerts: 1, sent: 0 });
     expect(mocks.sendEmail).not.toHaveBeenCalled();
     expect(mocks.inserts).toEqual([]);
+  });
+
+  it("documenti aziendali: avviso 20 giorni prima, registrato una volta", async () => {
+    mocks.tables.vehicle_insurances = [];
+    mocks.tables.company_documents = [{ id: "doc-1", tenant_id: "tenant-1", doc_type: "durc", title: "DURC", expiry_date: "2026-11-01" }];
+    mocks.tables.company_document_alerts_sent = [];
+    const res = await callGet();
+    const json = await res.json();
+    expect(json.company.sent).toBe(1);
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.sendEmail.mock.calls[0][0].subject).toBe("DURC: scade tra 20 giorni");
+    expect(mocks.inserts).toEqual([{ table: "company_document_alerts_sent", row: { tenant_id: "tenant-1", document_id: "doc-1", due_date: "2026-11-01", stage: "d20" } }]);
   });
 });
