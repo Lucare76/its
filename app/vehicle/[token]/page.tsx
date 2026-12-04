@@ -804,7 +804,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                       <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>{formatDate(f.fuel_date)}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      {f.liters != null && <div style={{ fontSize: 14, fontWeight: 700, color: "#e2e8f0" }}>{f.liters.toFixed(1)} L</div>}
+                      {f.liters != null && <div style={{ fontSize: 14, fontWeight: 700, color: "#e2e8f0" }}>{f.liters.toFixed(2).replace(".", ",")} L</div>}
                       {f.cost != null && <div style={{ fontSize: 12, color: "#34d399" }}>€{f.cost.toFixed(f.invoice_supplier === "UTA" ? 4 : 2)}{f.invoice_supplier === "UTA" ? " netto" : ""}</div>}
                       {f.gross_cost != null && <div style={{ fontSize: 11, color: "#94a3b8" }}>Pagato €{f.gross_cost.toFixed(2)}</div>}
                       {f.km_at_fuel != null && <div style={{ fontSize: 11, color: "#64748b" }}>{f.km_at_fuel.toLocaleString("it-IT")} km</div>}

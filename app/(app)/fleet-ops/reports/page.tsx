@@ -196,7 +196,7 @@ export default function FleetReportsPage() {
           { label: "Carburante", value: totals ? fmt(totals.fuel_cost) : "-", sub: totals ? `${((totals.fuel_cost / Math.max(totals.total_cost, 1)) * 100).toFixed(0)}% del totale` : "-", color: "text-amber-700" },
           { label: "Manutenzione", value: totals ? fmt(totals.maintenance_cost) : "-", sub: totals ? `${((totals.maintenance_cost / Math.max(totals.total_cost, 1)) * 100).toFixed(0)}% del totale` : "-", color: "text-orange-700" },
           { label: "Costo/km", value: costPerKm != null ? `EUR ${costPerKm.toFixed(3)}` : "-", sub: totals ? `su ${totalsLoggedKm.toLocaleString("it-IT")} km` : "dati insufficienti", color: "text-teal-700" },
-          { label: "Consumo medio", value: avgKmPerLiter != null ? `${avgKmPerLiter.toFixed(2)} km/L` : "-", sub: totals ? `calcolato su ${totalsFuelLiters.toFixed(1)} L` : "dati insufficienti", color: "text-sky-700" },
+          { label: "Consumo medio", value: avgKmPerLiter != null ? `${avgKmPerLiter.toFixed(2)} km/L` : "-", sub: totals ? `calcolato su ${totalsFuelLiters.toFixed(2).replace(".", ",")} L` : "dati insufficienti", color: "text-sky-700" },
           { label: "Consumo per 100 km", value: avgLitersPer100Km != null ? `${avgLitersPer100Km.toFixed(1)} L/100 km` : "-", sub: totals ? `su ${totalsFuelIntervalKm.toLocaleString("it-IT")} km da rifornimenti` : "dati insufficienti", color: "text-violet-700" },
         ].map((kpi) => (
           <div key={kpi.label} className="rounded-2xl border border-slate-200 bg-white px-4 py-4">

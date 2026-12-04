@@ -1049,7 +1049,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
                   <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{new Date(r.fuel_date).toLocaleDateString("it-IT")}</td>
                   <td className="px-4 py-3"><span className="capitalize text-amber-700 font-semibold text-xs">{r.fuel_type ?? "—"}</span></td>
                   <td className="px-4 py-3 text-slate-500 hidden sm:table-cell">{r.station ?? "—"}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-slate-700">{r.liters != null ? `${r.liters.toFixed(1)} L` : "—"}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-slate-700">{r.liters != null ? `${r.liters.toFixed(2).replace(".", ",")} L` : "—"}</td>
                   <td className="px-4 py-3 text-right text-slate-500 hidden sm:table-cell">{r.km_at_fuel != null ? r.km_at_fuel.toLocaleString("it-IT") : "—"}</td>
                   <td className="px-4 py-3 text-right font-semibold text-emerald-700">{r.cost != null ? `€${r.cost.toFixed(2)}` : "—"}</td>
                   <td className="px-4 py-3 text-right">
