@@ -330,23 +330,34 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
 
     // Upload foto tramite client Supabase JS (gestisce il nuovo formato chiave)
     const uploadedUrls: string[] = [];
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 
     for (let i = 0; i < photos.length; i++) {
       const file = photos[i];
       setUploadProgress(`Upload foto ${i + 1}/${photos.length}...`);
-      const ext = file.name.split(".").pop() ?? "jpg";
-      const path = `${vehicle?.id ?? "unknown"}/${Date.now()}-${i}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const contentType = file.type || "image/jpeg";
+      // URL firmato dal server: la foto va solo nella cartella di questo mezzo.
+      const signRes = await fetch(`/api/vehicle/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "photo_upload_url", content_type: contentType, size: file.size }),
+      });
+      const signJson = await signRes.json().catch(() => ({})) as { ok?: boolean; path?: string; token?: string; public_url?: string; error?: string };
+      if (!signRes.ok || !signJson.ok || !signJson.path || !signJson.token || !signJson.public_url) {
+        setSubmitting(false);
+        setUploadProgress(null);
+        setReportError(signJson.error ?? "Upload foto non disponibile, riprova.");
+        return;
+      }
       const { error: upErr } = await _supabasePublic.storage
         .from("vehicle-damage-photos")
-        .upload(path, file, { contentType: file.type, upsert: false });
+        .uploadToSignedUrl(signJson.path, signJson.token, file, { contentType });
       if (upErr) {
         setSubmitting(false);
         setUploadProgress(null);
         setReportError(`Upload foto fallito: ${upErr.message}`);
         return;
       }
-      uploadedUrls.push(`${supabaseUrl}/storage/v1/object/public/vehicle-damage-photos/${path}`);
+      uploadedUrls.push(signJson.public_url);
     }
 
     setUploadProgress(uploadedUrls.length > 0 ? "Invio segnalazione..." : null);

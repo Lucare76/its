@@ -153,6 +153,12 @@ function createFakeAdmin(seed: Partial<Record<string, Row[]>> = {}) {
           createSignedUrl(_path: string, _secs: number) {
             return Promise.resolve({ data: { signedUrl: "https://signed.example/x" }, error: null });
           },
+          createSignedUploadUrl(path: string) {
+            return Promise.resolve({ data: { path, token: "upload-token", signedUrl: "https://signed.example/up" }, error: null });
+          },
+          getPublicUrl(path: string) {
+            return { data: { publicUrl: `https://proj.supabase.co/storage/v1/object/public/${_bucket}/${path}` } };
+          },
         };
       },
     },
@@ -566,5 +572,37 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     const logged = mocks.auditLog.mock.calls[0][0];
     expect(logged.level).toBe("error");
     expect(logged.details.message).toBe(DISTINCTIVE_RICH_ERROR);
+  });
+
+  it("foto danno: URL firmato solo per immagini e solo nella cartella del mezzo", async () => {
+    const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
+    mocks.createClient.mockReturnValue(fake.admin);
+
+    const ok = await callPost({ action: "photo_upload_url", content_type: "image/jpeg", size: 1000 });
+    const okBody = await ok.json();
+    expect(ok.status).toBe(200);
+    expect(okBody.token).toBe("upload-token");
+    expect(okBody.path.startsWith(`${VEHICLE_ID}/`)).toBe(true);
+    expect(okBody.public_url).toContain(`/vehicle-damage-photos/${VEHICLE_ID}/`);
+
+    expect((await callPost({ action: "photo_upload_url", content_type: "text/html", size: 1000 })).status).toBe(400);
+    expect((await callPost({ action: "photo_upload_url", content_type: "image/png", size: 20 * 1024 * 1024 })).status).toBe(400);
+  });
+
+  it("segnalazione: scarta URL foto esterni o di altri mezzi", async () => {
+    const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
+    mocks.createClient.mockReturnValue(fake.admin);
+    const good = `https://proj.supabase.co/storage/v1/object/public/vehicle-damage-photos/${VEHICLE_ID}/1-a.jpg`;
+    const res = await callPost({
+      action: "report", reporter_name: "Mario", description: "Graffio", severity: "low",
+      photo_urls: [
+        good,
+        "https://evil.example/phish.jpg",
+        "https://proj.supabase.co/storage/v1/object/public/vehicle-damage-photos/altro-mezzo/x.jpg",
+        `https://proj.supabase.co/storage/v1/object/public/vehicle-damage-photos/${VEHICLE_ID}/../altro/x.jpg`,
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(fake.tables.vehicle_qr_reports[0].photo_urls).toEqual([good]);
   });
 });

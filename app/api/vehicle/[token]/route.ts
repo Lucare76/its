@@ -5,6 +5,8 @@
  *   body.action = "km_start"        → inizio turno (inserisce log)
  *   body.action = "km_end"          → fine turno (aggiorna log con km finale)
  *   body.action = "fuel"            → rifornimento rapido
+ *   body.action = "photo_upload_url" → URL firmato per caricare una foto del danno
+ *                                      (il bucket non accetta più caricamenti anonimi diretti)
  */
 import { isFuelPaymentMethod } from "@/lib/fuel-payment";
 import { createClient } from "@supabase/supabase-js";
@@ -19,6 +21,8 @@ export const runtime = "nodejs";
 const MAX_PUBLIC_ACTIONS_PER_15_MIN = { maxAttempts: 12, windowMs: 15 * 60 * 1000 };
 const MAX_PHOTO_COUNT = 4;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const DAMAGE_PHOTO_BUCKET = "vehicle-damage-photos";
+const DAMAGE_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
 
 type PhotoInput = {
@@ -415,13 +419,28 @@ export async function POST(
   if (!body) return fail("Body non valido.");
 
   const action = body.action as string;
-  if (!["report", "km_start", "km_end", "fuel"].includes(action)) {
+  if (!["report", "km_start", "km_end", "fuel", "photo_upload_url"].includes(action)) {
     return fail("Azione non riconosciuta.");
   }
 
   const rateLimit = await checkRateLimit("vehicle-qr", buildRateLimitKey(request, token, action), MAX_PUBLIC_ACTIONS_PER_15_MIN);
   if (!rateLimit.allowed) {
     return fail("Troppi tentativi ravvicinati. Riprova tra qualche minuto.", 429);
+  }
+
+  /* ── URL firmato per una foto del danno ─────────────────────────────────── */
+  // Il browser dell'autista carica la foto con questo URL monouso, solo nella
+  // cartella del proprio mezzo: niente caricamenti anonimi liberi nel bucket.
+  if (action === "photo_upload_url") {
+    const contentType = typeof body.content_type === "string" ? body.content_type.toLowerCase() : "";
+    const size = Number(body.size);
+    if (!ALLOWED_IMAGE_TYPES.has(contentType)) return fail("Tipo file non supportato. Usa JPG, PNG, WEBP o HEIC.");
+    if (!Number.isFinite(size) || size <= 0 || size > DAMAGE_PHOTO_MAX_BYTES) return fail("Ogni foto deve essere inferiore a 10 MB.");
+    const objectPath = `${vehicle.id}/${Date.now()}-${crypto.randomUUID()}.${extensionFromMimeType(contentType)}`;
+    const { data: signed, error: signError } = await admin.storage.from(DAMAGE_PHOTO_BUCKET).createSignedUploadUrl(objectPath);
+    if (signError || !signed) return fail("Caricamento foto non disponibile, riprova.", 500);
+    const { data: publicUrlData } = admin.storage.from(DAMAGE_PHOTO_BUCKET).getPublicUrl(objectPath);
+    return NextResponse.json({ ok: true, path: objectPath, token: signed.token, public_url: publicUrlData.publicUrl });
   }
 
   /* ── Segnalazione danno ─────────────────────────────────────────────────── */
@@ -435,9 +454,13 @@ export async function POST(
     if (!reporterName) return fail("Nome autista obbligatorio.");
     if (reporterName.length > 120) return fail("Nome troppo lungo.");
 
-    // Le foto sono già caricate dal browser — riceviamo solo gli URL
+    // Le foto sono già caricate dal browser: accettiamo solo URL del nostro
+    // bucket nella cartella di questo mezzo (niente link esterni arbitrari).
+    const photoPrefix = admin.storage.from(DAMAGE_PHOTO_BUCKET).getPublicUrl(`${vehicle.id}/`).data.publicUrl;
     const photoUrls: string[] = Array.isArray(body.photo_urls)
-      ? (body.photo_urls as string[]).filter((u) => typeof u === "string" && u.startsWith("http")).slice(0, 4)
+      ? (body.photo_urls as unknown[])
+          .filter((u): u is string => typeof u === "string" && u.startsWith(photoPrefix) && !u.slice(photoPrefix.length).includes("/") && !u.includes(".."))
+          .slice(0, MAX_PHOTO_COUNT)
       : [];
 
     await admin.from("vehicle_qr_reports").insert({
