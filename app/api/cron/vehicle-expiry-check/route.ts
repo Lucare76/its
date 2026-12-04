@@ -10,6 +10,8 @@
  *  - seconda rata assicurazione (pagamento semestrale): 7 giorni prima e il giorno
  *  - collaudo, bollo, estintori, carta tachigrafo autista, taratura tachigrafo:
  *    15 giorni prima e il giorno stesso
+ *  - documenti aziendali (DURC, REN, visura...): 20 giorni prima, 7 giorni prima
+ *    e il giorno stesso (lib/server/company-document-alerts.ts)
  * Ogni avviso parte una sola volta: vedi lib/server/vehicle-expiry-alerts.ts.
  */
 
@@ -22,6 +24,7 @@ import {
   ALERT_DOC_LABEL, alertKey, alertSubject, planAlerts,
   type AlertCandidate, type PlannedAlert,
 } from "@/lib/server/vehicle-expiry-alerts";
+import { runCompanyDocumentAlerts } from "@/lib/server/company-document-alerts";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -80,6 +83,9 @@ async function runVehicleExpiryCheck(request: NextRequest, readOptions: () => Pr
   const body = await readOptions();
   const today = isIsoDate(body.today) ? body.today : new Date().toISOString().slice(0, 10);
   const dryRun = body.dry_run === true;
+
+  // Documenti aziendali (DURC, REN, visura...): 20 e 7 giorni prima e il giorno stesso.
+  const company = await runCompanyDocumentAlerts(admin, today, dryRun, NOTIFY_EMAILS);
 
   const [vehiclesRes, insurancesRes, inspectionsRes, extinguishersRes, tachographsRes, driversRes, sentRes] = await Promise.all([
     admin.from("vehicles").select("id, tenant_id, label, plate, habitual_driver_profile_id, insurance_expiry, road_tax_expiry, inspection_expiry, tachograph_enabled").eq("active", true),
@@ -150,7 +156,7 @@ async function runVehicleExpiryCheck(request: NextRequest, readOptions: () => Pr
   const preview = batch.map((alert) => ({ subject: alertSubject(alert), docType: alert.docType, stage: alert.stage, dueDate: alert.dueDate, vehicle: alert.vehicleLabel, plate: alert.plate }));
 
   if (dryRun || batch.length === 0) {
-    return NextResponse.json({ ok: true, dry_run: dryRun, today, alerts: batch.length, pending: planned.length - batch.length, sent: 0, preview });
+    return NextResponse.json({ ok: true, dry_run: dryRun, today, alerts: batch.length, pending: planned.length - batch.length, sent: 0, preview, company });
   }
 
   let sent = 0;
@@ -173,7 +179,7 @@ async function runVehicleExpiryCheck(request: NextRequest, readOptions: () => Pr
   }
 
   return NextResponse.json(
-    { ok: failures.length === 0, dry_run: false, today, alerts: batch.length, pending: planned.length - batch.length, sent, failures, preview },
+    { ok: failures.length === 0, dry_run: false, today, alerts: batch.length, pending: planned.length - batch.length, sent, failures, preview, company },
     { status: failures.length > 0 && sent === 0 ? 502 : 200 },
   );
 }
