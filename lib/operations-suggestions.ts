@@ -1,4 +1,4 @@
-import { hotelGeoQuality } from "@/lib/hotel-geocoding";
+import { evaluateHotelGeo, hotelGeoQuality } from "@/lib/hotel-geocoding";
 import type { Assignment, BusLotConfig, Hotel, Service } from "@/lib/types";
 
 export type SuggestionType = "overcapacity" | "geo_issue" | "missing_data" | "imbalance";
@@ -274,11 +274,15 @@ export function generateSuggestions(state: OperationsSuggestionState): Suggestio
   for (const service of activeServices) {
     const hotel = hotelsById.get(service.hotel_id);
     const hotelGeo = hotel ? hotelGeoQuality(hotel) : null;
+    // Stessa regola della pagina Hotel (evaluateHotelGeo): un hotel con
+    // coordinate verificate a mano o da Google non è "da correggere", anche se
+    // il controllo automatico trova un'incoerenza minore (es. zona).
+    const evaluation = hotel ? evaluateHotelGeo(hotel as Parameters<typeof evaluateHotelGeo>[0]) : null;
     // Un hotel di Napoli con coordinate verificate non è un errore: è fuori
     // dall'isola per natura (ritiri in terraferma). Niente avviso quotidiano.
     const onlyMainland = hotel?.geo_status === "verified"
       && (hotelGeo?.issues ?? []).every((issue) => issue === "outside_operational_area");
-    if (hotel && !onlyMainland && (hotel.geo_status === "missing" || hotel.geo_status === "generic" || hotelGeo?.routeUsable === false)) {
+    if (hotel && !onlyMainland && evaluation?.status !== "verified") {
       suggestions.push(makeSuggestion({
         id: stableId(["suggestion", "geo", hotel.id, hotel.geo_status]),
         type: "geo_issue",
