@@ -344,9 +344,14 @@ export async function PATCH(
     // il form di modifica espone all'operatore. Prima di questo fix, un
     // edit di arrival_date/departure_date non toccava mai "date": la riga
     // restava agganciata alla data vecchia ovunque tranne che nel form.
+    const phoneChanged = ordinaryUpdates.phone !== undefined
+      && ((ordinaryUpdates.phone?.trim() || null) !== ((currentSnapshot.phone as string | null)?.trim() || null));
     const mainUpdate = compactServiceData({
       ...(ordinaryUpdates as Record<string, unknown>),
       ...(ordinaryUpdates.notes === null ? { notes: "" } : {}),
+      // Numero cambiato: il formato internazionale salvato va ricalcolato
+      // (lo rifà l'invio WhatsApp), altrimenti resterebbe quello vecchio.
+      ...(phoneChanged ? { phone_e164: null } : {}),
       ...(ordinaryUpdates.arrival_date !== undefined && currentSnapshot.direction === "arrival"
         ? { date: ordinaryUpdates.arrival_date } : {}),
       ...(ordinaryUpdates.departure_date !== undefined && currentSnapshot.direction === "departure"
@@ -440,6 +445,41 @@ export async function PATCH(
             fields: Object.keys(linkedUpdate)
           });
         }
+      }
+    }
+
+    // Il telefono è del cliente, non della singola corsa: lo copiamo anche sulle
+    // gambe collegate (andata/ritorno) che non ne hanno uno o che avevano lo
+    // stesso numero di prima. Un numero diverso già presente non viene toccato.
+    if (ordinaryUpdates.phone !== undefined) {
+      const newPhone = ordinaryUpdates.phone?.trim() || null;
+      const oldPhone = (currentSnapshot.phone as string | null)?.trim() || null;
+      const legIds = new Set<string>();
+      if (current.linked_service_id) legIds.add(current.linked_service_id as string);
+      const { data: reverseLegs } = await auth.admin.from("services")
+        .select("id").eq("tenant_id", tenantId).eq("linked_service_id", serviceId);
+      for (const leg of (reverseLegs ?? []) as Array<{ id: string }>) legIds.add(leg.id);
+      legIds.delete(serviceId);
+      for (const legId of legIds) {
+        const { data: legCurrent } = await auth.admin.from("services")
+          .select("*").eq("id", legId).eq("tenant_id", tenantId).maybeSingle();
+        if (!legCurrent) continue;
+        const legSnapshot = legCurrent as ServiceSnapshot;
+        const legPhone = (legSnapshot.phone as string | null)?.trim() || null;
+        if (legPhone === newPhone || (legPhone && legPhone !== oldPhone)) continue;
+        const { error: legError } = await auth.admin.from("services")
+          .update({ phone: newPhone, phone_e164: null }).eq("id", legId).eq("tenant_id", tenantId);
+        if (legError) return NextResponse.json({ error: legError.message }, { status: 500 });
+        const legAfter = await readServiceSnapshot(auth, tenantId, legId);
+        await logServiceChange({
+          auth,
+          tenantId,
+          serviceId: legId,
+          rootServiceId: serviceId,
+          before: legSnapshot,
+          after: legAfter,
+          fields: ["phone"]
+        });
       }
     }
 

@@ -434,7 +434,7 @@ export function OperationsSuggestions({ refreshIntervalMs = 30_000, maxItems = 6
                         </button>
                       </div>
                       {inlineError ? <p className="mt-2 text-sm text-red-700">{inlineError}</p> : null}
-                      <p className="mt-2 text-xs text-slate-600">Il numero viene salvato su questo servizio, con traccia nel registro modifiche. Per altri dati usa Continua e apri la scheda.</p>
+                      <p className="mt-2 text-xs text-slate-600">Il numero viene salvato sul servizio e sull&apos;eventuale andata/ritorno collegato senza telefono, con traccia nel registro modifiche. Per altri dati usa Continua e apri la scheda.</p>
                     </form>
                   ) : null}
                   <div className="rounded-lg border border-slate-200 bg-white p-3">
