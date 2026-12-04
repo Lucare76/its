@@ -75,10 +75,6 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
     if (typeof window === "undefined") return false;
     return localStorage.getItem("it-inbox-sound") === "true";
   });
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("it-theme") === "dark";
-  });
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [favoritesEditMode, setFavoritesEditMode] = useState(false);
@@ -431,11 +427,18 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
     return () => window.clearTimeout(timeout);
   }, [collapsed]);
 
+  // Modalità scura disattivata: quasi tutte le pagine hanno colori pensati solo
+  // per lo sfondo chiaro. Chi l'aveva attivata torna in chiaro.
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle("dark", isDark);
-    root.classList.toggle("light", !isDark);
-  }, [isDark]);
+    root.classList.remove("dark");
+    root.classList.add("light");
+    try {
+      localStorage.removeItem("it-theme");
+    } catch {
+      // storage non disponibile: nessuna preferenza da togliere
+    }
+  }, []);
 
   useEffect(() => {
     if (!liveToastMessage) return;
@@ -924,14 +927,6 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
       saveFavorites(authUserId, next);
       return next;
     });
-  };
-
-  const toggleTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    localStorage.setItem("it-theme", nextDark ? "dark" : "light");
-    document.documentElement.classList.toggle("dark", nextDark);
-    document.documentElement.classList.toggle("light", !nextDark);
   };
 
   const toggleInboxSound = () => {
@@ -1564,22 +1559,6 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
               </Link>
             ) : null}
             <div className="flex items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="hidden h-9 items-center rounded-lg border border-slate-200 bg-white px-2.5 sm:inline-flex sm:px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
-                title={isDark ? "Passa alla modalità chiara" : "Passa alla modalità scura"}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4 shrink-0" aria-hidden="true">
-                    {isDark
-                      ? <path d="M8 3.5a4.5 4.5 0 1 0 4.5 4.5A3.5 3.5 0 0 1 8 3.5Z" />
-                      : <><circle cx="8" cy="8" r="2.5" /><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M11.2 3.8l-1 1M4.8 11.2l-1 1" /></>}
-                  </svg>
-                  <span className="hidden lg:inline">{isDark ? "Modalità chiara" : "Modalità scura"}</span>
-                  <span className="hidden sm:inline lg:hidden">Tema</span>
-                </span>
-              </button>
               {authRole !== "agency" && (
               <button
                 type="button"
@@ -1686,9 +1665,6 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
                 Impostazioni {mobileSettingsOpen ? "▴" : "▾"}
               </button>
             ) : null}
-            <button type="button" onClick={toggleTheme} className="btn-secondary px-3 py-1.5 text-xs sm:hidden">
-              {isDark ? "Tema chiaro" : "Tema scuro"}
-            </button>
           </div>
           {mobileSettingsOpen && settingsGroups.length > 0 ? (
             <div className="mt-3 space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 md:hidden">
