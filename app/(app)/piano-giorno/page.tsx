@@ -3607,7 +3607,7 @@ export default function PianoGiornoPage() {
             <button
               type="button"
               onClick={() => setViewMode("manual")}
-              className="h-11 rounded-lg bg-gradient-to-r from-blue-600 to-violet-600 px-5 text-sm font-black text-white shadow-lg shadow-blue-500/20 hover:from-blue-700 hover:to-violet-700"
+              className="h-11 rounded-lg bg-indigo-600 px-5 text-sm font-black text-white shadow-sm hover:bg-indigo-700"
             >
               ⊕ Nuovo giro
             </button>

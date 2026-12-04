@@ -11,17 +11,23 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --color-bg: #f4f7fc;
+  /* Neutri grafite: chi lavora qui li guarda per ore, il colore lo portano i dati. */
+  --color-bg: #f4f5f6;
   --color-surface: #ffffff;
-  --color-surface-2: #f8faff;
-  --color-border: #dfe5ef;
-  --color-text: #172033;
-  --color-muted: #64748b;
-  --color-primary: #4f46e5;
-  --color-accent: #fad4c0;
-  --color-success: #16a34a;
-  --color-warning: #f59e0b;
-  --color-danger: #ef4444;
+  --color-surface-2: #f8f9fa;
+  --color-border: #e2e5e9;
+  --color-text: #16191d;
+  --color-muted: #5d6570;
+  /* Blu del logo ITS, scurito per il contrasto (5.6:1 con testo bianco). */
+  --color-primary: #2b6aa6;
+  --color-primary-hover: #225788;
+  --color-accent: #2b6aa6;
+  /* Arancio del logo: solo per il segnale "da guardare adesso". */
+  --color-signal: #e8890c;
+  --color-success: #15803d;
+  --color-warning: #b45309;
+  --color-danger: #b91c1c;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html {
@@ -32,34 +38,31 @@ html {
 
 .dark {
   color-scheme: dark;
-  --color-bg: #020817;
-  --color-surface: rgba(15, 23, 42, 0.92);
-  --color-surface-2: rgba(30, 41, 59, 0.95);
-  --color-border: rgba(148, 163, 184, 0.26);
-  --color-text: #e2e8f0;
-  --color-muted: #94a3b8;
-  --color-primary: #3b82f6;
-  --color-accent: #38bdf8;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-danger: #ef4444;
+  --color-bg: #0f1113;
+  --color-surface: #17191c;
+  --color-surface-2: #1d2024;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-text: #e8eaed;
+  --color-muted: #9aa1aa;
+  --color-primary: #6ea4d8;
+  --color-primary-hover: #8cb8e2;
+  --color-accent: #6ea4d8;
+  --color-signal: #f2a33a;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
 }
 
 body {
   @apply antialiased font-sans;
   color: var(--color-text);
-  background:
-    radial-gradient(900px 340px at 25% -12%, rgba(99, 102, 241, 0.10) 0%, transparent 72%),
-    linear-gradient(180deg, #f8faff 0%, #f3f6fb 100%);
+  background: var(--color-bg);
   min-height: 100vh;
   overflow-x: clip;
 }
 
 .dark body {
-  background:
-    radial-gradient(900px 320px at 0% -6%, rgba(59, 130, 246, 0.16) 0%, transparent 70%),
-    radial-gradient(900px 320px at 100% -10%, rgba(56, 189, 248, 0.14) 0%, transparent 70%),
-    linear-gradient(180deg, #0b1225 0%, #020817 100%);
+  background: var(--color-bg);
 }
 
 *,
@@ -87,19 +90,19 @@ div {
 }
 
 h1 {
-  @apply text-3xl font-bold tracking-[-0.02em] md:text-4xl leading-tight;
+  @apply text-2xl font-semibold tracking-[-0.01em] md:text-3xl leading-tight;
   text-wrap: balance;
   overflow-wrap: break-word;
 }
 
 h2 {
-  @apply text-2xl font-bold tracking-[-0.02em];
+  @apply text-xl font-semibold tracking-[-0.01em];
   text-wrap: balance;
   overflow-wrap: break-word;
 }
 
 h3 {
-  @apply text-xl font-semibold;
+  @apply text-lg font-semibold;
   overflow-wrap: break-word;
 }
 
@@ -146,18 +149,7 @@ textarea {
   @apply rounded-2xl border;
   border-color: var(--color-border);
   background: var(--color-surface);
-  backdrop-filter: blur(8px);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 8px 28px rgba(30, 41, 59, 0.055);
-  transition: all 200ms ease;
-}
-
-.card:hover {
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.92) inset,
-    0 10px 24px rgba(15, 23, 42, 0.1);
-  border-color: color-mix(in srgb, var(--color-primary) 24%, var(--color-border));
+  box-shadow: 0 1px 2px rgba(16, 24, 32, 0.04);
 }
 
 .kpi-card {
@@ -165,29 +157,13 @@ textarea {
   overflow: hidden;
 }
 
-.kpi-card::after {
-  content: "";
-  position: absolute;
-  inset: auto -25% -40% -25%;
-  height: 80px;
-  background: radial-gradient(circle at 50% 0%, rgba(37, 99, 235, 0.12) 0%, transparent 72%);
-  pointer-events: none;
-}
-
 .kpi-top-line {
   @apply absolute inset-x-0 top-0 h-0.5 rounded-t-2xl;
-  background: linear-gradient(90deg, #2563eb, #60a5fa);
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.95) inset,
-    0 16px 28px rgba(15, 23, 42, 0.14);
+  background: var(--color-primary);
 }
 
 .status-badge {
-  @apply inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em];
+  @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
 }
 
 .status-badge-new {
@@ -222,7 +198,7 @@ textarea {
 }
 
 .input-saas {
-  @apply rounded-xl border px-3.5 py-2.5 outline-none transition-all duration-200;
+  @apply rounded-lg border px-3 py-2 outline-none transition-[border-color,box-shadow,background-color] duration-150;
   border-color: var(--color-border);
   background: var(--color-surface-2);
   color: var(--color-text);
@@ -231,9 +207,9 @@ textarea {
 }
 
 .input-saas:focus {
-  border-color: #6366f1;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.13);
+  border-color: var(--color-primary);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 
 .input-saas::placeholder {
@@ -241,20 +217,13 @@ textarea {
 }
 
 .btn-primary {
-  @apply inline-flex items-center justify-center rounded-xl px-4 py-2 font-medium text-white transition-all duration-200;
-  background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
-  box-shadow:
-    0 7px 18px rgba(79, 70, 229, 0.24),
-    0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+  @apply inline-flex items-center justify-center rounded-lg px-4 py-2 font-medium text-white transition-[background-color,transform] duration-150;
+  background: var(--color-primary);
   cursor: pointer;
 }
 
 .btn-primary:hover {
-  transform: translateY(-1px);
-  background: linear-gradient(135deg, #4338ca 0%, #5b21b6 100%);
-  box-shadow:
-    0 10px 24px rgba(79, 70, 229, 0.3),
-    0 0 0 1px rgba(255, 255, 255, 0.16) inset;
+  background: var(--color-primary-hover);
 }
 
 .pms-panel {
@@ -263,15 +232,15 @@ textarea {
 }
 
 .pms-step-title {
-  @apply mb-4 flex items-center gap-3 text-base font-bold text-slate-900;
+  @apply mb-4 flex items-center gap-3 text-base font-semibold text-slate-900;
 }
 
 .pms-step-number {
-  @apply inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white;
+  @apply inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white;
 }
 
 .pms-segment {
-  @apply inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition;
+  @apply inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 transition-colors;
 }
 
 .pms-segment:hover {
@@ -283,7 +252,7 @@ textarea {
 }
 
 .btn-primary:active {
-  transform: scale(0.99);
+  transform: scale(0.98);
 }
 
 .btn-primary:disabled {
@@ -302,31 +271,27 @@ textarea {
 }
 
 .btn-secondary {
-  @apply inline-flex items-center justify-center rounded-xl border px-4 py-2 font-medium transition-all duration-200;
+  @apply inline-flex items-center justify-center rounded-lg border px-4 py-2 font-medium transition-colors duration-150;
   border-color: var(--color-border);
   color: var(--color-text);
   background: var(--color-surface);
 }
 
 .btn-secondary:hover {
-  border-color: color-mix(in srgb, var(--color-primary) 24%, var(--color-border));
-  background: #f8fafc;
-  transform: none;
+  border-color: color-mix(in srgb, var(--color-text) 22%, var(--color-border));
+  background: var(--color-surface-2);
 }
 
 .inbox-import-pill {
-  @apply inline-flex items-center justify-center rounded-full border px-4 py-2 text-xs font-semibold transition-all duration-200;
+  @apply inline-flex items-center justify-center rounded-full border px-4 py-2 text-xs font-medium transition-colors duration-150;
   min-height: 40px;
-  border-color: color-mix(in srgb, var(--color-primary) 14%, var(--color-border));
-  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  color: color-mix(in srgb, var(--color-primary) 68%, var(--color-text));
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
 }
 
 .inbox-import-pill:hover {
-  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
-  background: #ffffff;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
 }
 
 table {
@@ -343,10 +308,17 @@ td {
 }
 
 th {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--color-muted) 90%, #000 10%);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+/* Orari, pax e importi in colonna: cifre a larghezza fissa. */
+td,
+th,
+input,
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 td {
@@ -422,11 +394,11 @@ td {
 }
 
 .premium-table tbody tr:nth-child(even) {
-  background: color-mix(in srgb, #e2e8f0 28%, transparent);
+  background: color-mix(in srgb, var(--color-text) 2.5%, transparent);
 }
 
 .premium-table tbody tr:hover {
-  background: color-mix(in srgb, #dbeafe 60%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 7%, transparent);
 }
 
 .text-safe-wrap {
@@ -480,10 +452,10 @@ td {
   width: min(100%, 960px);
   max-height: min(92dvh, 100%);
   overflow-y: auto;
-  border-radius: 1.5rem;
-  background: #fff;
+  border-radius: 1rem;
+  background: var(--color-surface);
   padding: 1.25rem;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 16px 40px rgba(16, 24, 32, 0.16);
 }
 
 .modal-card-sm {
@@ -576,8 +548,27 @@ td {
 
 button,
 a {
-  @apply transition-all duration-200;
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
   cursor: pointer;
+}
+
+/* Anello di focus visibile per chi usa la tastiera. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .live-dot {

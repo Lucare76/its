@@ -21,10 +21,6 @@ interface SuggestedGroup {
   suggestedVehicle: "VAN" | "CAR";
 }
 
-function BellIcon() {
-  return <span aria-hidden="true">●</span>;
-}
-
 function floorToThirtyMinutes(time: string) {
   const [rawHour = "0", rawMinute = "0"] = time.split(":");
   const hour = Number(rawHour);
@@ -42,7 +38,6 @@ export default function OperatorDashboardPage() {
   const [applyingGroupId, setApplyingGroupId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [alertNowMs, setAlertNowMs] = useState(INITIAL_ALERT_NOW_MS);
-  const [pendingAccessRequestCount, setPendingAccessRequestCount] = useState(0);
   const [pendingAgencyReviewCount, setPendingAgencyReviewCount] = useState(0);
   const [activeBusGps, setActiveBusGps] = useState<number | null>(null);
   const [dayOffset, setDayOffset] = useState<0 | 1>(0);
@@ -93,27 +88,6 @@ export default function OperatorDashboardPage() {
     let active = true;
     const client = supabase;
 
-    const loadPendingAccessRequests = async () => {
-      if (!client) return;
-      const { data: sessionData } = await client.auth.getSession();
-      const accessToken = sessionData.session?.access_token;
-      if (!active || !accessToken) return;
-
-      const response = await fetch("/api/settings/users", {
-        headers: {
-          Authorization: `Bearer ${accessToken}`
-        }
-      });
-      if (!active) return;
-      if (!response.ok) {
-        setPendingAccessRequestCount(0);
-        return;
-      }
-      const body = (await response.json().catch(() => null)) as { pending_access_requests?: Array<unknown> } | null;
-      if (!active) return;
-      setPendingAccessRequestCount(body?.pending_access_requests?.length ?? 0);
-    };
-
     const loadPendingAgencyReviews = async () => {
       if (!client) return;
       const { data: sessionData } = await client.auth.getSession();
@@ -127,24 +101,13 @@ export default function OperatorDashboardPage() {
       if (active) setPendingAgencyReviewCount(body?.sessions?.length ?? 0);
     };
 
-    void loadPendingAccessRequests();
+    // Il conteggio delle richieste di accesso non è più mostrato qui (il banner
+    // era disattivato): lo tiene già il layout, che lo mostra in sidebar e
+    // nelle notifiche. Niente più fetch di /api/settings/users né canale Realtime.
     void loadPendingAgencyReviews();
-    if (!client) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const channel = client
-      .channel("dashboard-pending-access")
-      .on("postgres_changes", { event: "*", schema: "public", table: "tenant_access_requests" }, () => {
-        void loadPendingAccessRequests();
-      });
-    channel.subscribe();
 
     return () => {
       active = false;
-      void client.removeChannel(channel);
     };
   }, []);
 
@@ -316,11 +279,11 @@ export default function OperatorDashboardPage() {
       <div className="relative px-1 py-1 text-slate-950">
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight">Cruscotto</h1>
-            <p className="mt-1 text-sm font-medium capitalize text-slate-500">{todayLabel}</p>
+            <h1 className="text-2xl font-semibold">Cruscotto</h1>
+            <p className="mt-1 text-sm capitalize text-slate-500">{todayLabel}</p>
             <div className="mt-1 flex items-center gap-2">
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${liveConnected ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? "bg-emerald-400 animate-pulse" : "bg-white/30"}`} />
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${liveConnected ? "text-emerald-700" : "text-slate-500"}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? "bg-emerald-500 animate-pulse" : "bg-slate-300"}`} />
                 {liveConnected ? "In tempo reale" : "Non in linea"}
               </span>
             </div>
@@ -331,52 +294,30 @@ export default function OperatorDashboardPage() {
               <button type="button" onClick={() => { setDayOffset(1); setOperationsPage(1); }} className={`rounded-lg px-5 py-2 text-sm font-semibold ${dayOffset === 1 ? "bg-indigo-600 text-white" : "text-slate-600"}`}>Domani</button>
             </div>
             <Link href="/services/new"
-              className="btn-primary w-full px-6 py-3 text-center text-sm font-bold shadow-lg shadow-indigo-200 sm:w-auto">
+              className="btn-primary w-full px-4 py-2 text-center text-sm sm:w-auto">
               + Nuova prenotazione
             </Link>
           </div>
         </div>
       </div>
 
-      {/* ── Alert banner agenzie ─────────────────────────────────────────── */}
-      {false && pendingAgencyReviewCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900 shadow-sm">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-red-500 shadow-sm text-base">✏️</span>
-            <div>
-              <p className="font-semibold">Modifiche agenzie in attesa: {pendingAgencyReviewCount}</p>
-              <p className="text-xs text-red-700 mt-0.5">Le agenzie hanno segnalato modifiche ai riepiloghi.</p>
-            </div>
-          </div>
-          <Link href="/inbox/agency-reviews" className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 transition">Vai alle revisioni →</Link>
-        </div>
-      )}
-      {false && pendingAccessRequestCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 shadow-sm">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-amber-600 shadow-sm"><BellIcon /></span>
-            <div>
-              <p className="font-semibold">Richieste accesso agenzia: {pendingAccessRequestCount}</p>
-              <p className="text-xs text-amber-700 mt-0.5">Apri la gestione utenti per approvare.</p>
-            </div>
-          </div>
-          <Link href="/settings/users" className="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition">Vai a Utenti →</Link>
-        </div>
-      )}
 
       {/* ── KPI grid ────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[
-          { icon: "⚡", label: "Operativo oggi", value: todayInstances.length, color: "#4338ca", bg: "#eef2ff", href: "/arrivals" },
-          { icon: "✈️", label: "Arrivi oggi",     value: todayArrivals,         color: "#0369a1", bg: "#e0f2fe", href: "/arrivals" },
-          { icon: "🚀", label: "Partenze oggi",   value: todayDepartures,       color: "#7c3aed", bg: "#f5f3ff", href: "/departures" },
-          { icon: "👥", label: "Passeggeri",      value: totalPax,              color: "#0f766e", bg: "#f0fdfa", href: "/arrivals" },
-          { icon: "⚠️", label: "Anomalie", value: pending + inboxPdfNeedsReviewCount + inboxToReviewCount, color: pending + inboxPdfNeedsReviewCount + inboxToReviewCount > 0 ? "#dc2626" : "#64748b", bg: "#fef2f2", href: "/dispatch" },
-        ].map(({ icon, label, value, color, bg, href }) => {
+          { label: "Operativo oggi", value: todayInstances.length, alert: false, href: "/arrivals" },
+          { label: "Arrivi oggi",     value: todayArrivals,         alert: false, href: "/arrivals" },
+          { label: "Partenze oggi",   value: todayDepartures,       alert: false, href: "/departures" },
+          { label: "Passeggeri",      value: totalPax,              alert: false, href: "/arrivals" },
+          { label: "Anomalie", value: pending + inboxPdfNeedsReviewCount + inboxToReviewCount, alert: pending + inboxPdfNeedsReviewCount + inboxToReviewCount > 0, href: "/dispatch" },
+        ].map(({ label, value, alert, href }) => {
           const inner = (
-            <div className={`flex min-h-[106px] items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md ${href ? "cursor-pointer hover:border-indigo-200" : ""}`}>
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-2xl" style={{ backgroundColor: bg, color }}>{icon}</span>
-              <div><p className="text-sm font-medium text-slate-500">{label}</p><span className="text-3xl font-extrabold tracking-tight text-slate-950">{value}</span></div>
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 transition-colors hover:border-slate-300">
+              <p className="flex items-center gap-2 text-sm text-slate-500">
+                {alert ? <span className="h-2 w-2 rounded-full bg-signal" aria-hidden="true" /> : null}
+                {label}
+              </p>
+              <p className={`mt-1 text-3xl font-semibold tabular-nums ${alert ? "text-signal" : "text-slate-950"}`}>{value}</p>
             </div>
           );
           return href ? <Link key={label} href={href} className="block">{inner}</Link> : <div key={label}>{inner}</div>;
@@ -387,10 +328,9 @@ export default function OperatorDashboardPage() {
         <section className="pms-panel overflow-hidden p-4 md:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-extrabold text-slate-950">Operatività di oggi</h2>
-              <p className="text-xs text-slate-500">Elenco operativo scalabile fino a 400 servizi e oltre.</p>
+              <h2 className="text-lg font-semibold text-slate-950">Operatività di oggi</h2>
             </div>
-            <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700">{operationalRows.length} servizi</span>
+            <span className="text-sm tabular-nums text-slate-500">{operationalRows.length} servizi</span>
           </div>
           <div className="mt-4 flex flex-col gap-2 lg:flex-row">
             <input value={operationsQuery} onChange={(event) => { setOperationsQuery(event.target.value); setOperationsPage(1); }} className="input-saas min-w-0 flex-1" placeholder="Cerca cliente, hotel, corsa…" />
@@ -399,7 +339,7 @@ export default function OperatorDashboardPage() {
                 <button key={value} type="button" onClick={() => { setDirectionFilter(value); setOperationsPage(1); }} className={directionFilter === value ? "btn-primary px-3 py-2 text-xs" : "btn-secondary px-3 py-2 text-xs"}>{label}</button>
               ))}
               <button type="button" onClick={() => { setServiceView((view) => view === "transfers" ? "shuttles" : "transfers"); setOperationsPage(1); }} className={serviceView === "shuttles" ? "btn-primary px-3 py-2 text-xs" : "btn-secondary px-3 py-2 text-xs"}>{serviceView === "shuttles" ? "Mostra transfer" : `Navette ${shuttleInstancesCount}`}</button>
-              <span className="btn-secondary cursor-default px-3 py-2 text-xs">50 per pagina</span>
+              <span className="self-center px-1 text-xs text-slate-500">50 per pagina</span>
             </div>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -409,13 +349,13 @@ export default function OperatorDashboardPage() {
           </div>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-xs">
-              <thead className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wide text-slate-400"><tr><th className="px-3 py-2">Orario</th><th className="px-3 py-2">Cliente</th><th className="px-3 py-2">Hotel</th><th className="px-3 py-2">Trasporto</th><th className="px-3 py-2">Pax</th><th className="px-3 py-2">Autista / Veicolo</th><th className="px-3 py-2">Stato</th></tr></thead>
+              <thead className="border-b border-slate-200 text-xs font-medium text-slate-500"><tr><th className="px-3 py-2">Orario</th><th className="px-3 py-2">Cliente</th><th className="px-3 py-2">Hotel</th><th className="px-3 py-2">Trasporto</th><th className="px-3 py-2">Pax</th><th className="px-3 py-2">Autista / Veicolo</th><th className="px-3 py-2">Stato</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {pagedOperationalRows.map((instance) => {
                   const assignment = assignmentsByServiceId.get(instance.serviceId);
                   const unassigned = !assignment;
                   return <tr key={instance.instanceId} className={unassigned ? "bg-amber-50/60" : "hover:bg-slate-50"}>
-                    <td className="px-3 py-2.5 font-extrabold text-indigo-700">{instance.time}</td><td className="px-3 py-2.5 font-bold text-slate-800">{getCustomerFullName(instance.service)}</td><td className="px-3 py-2.5 text-slate-600">{hotelsById.get(instance.service.hotel_id)?.name ?? "—"}</td><td className="px-3 py-2.5 text-slate-600">{instance.service.vessel || instance.service.transport_code || "—"}</td><td className="px-3 py-2.5 font-semibold">{instance.service.pax}</td><td className="px-3 py-2.5 text-slate-600">{assignment ? `${assignment.driver_profile_id ? "Autista assegnato" : "Autista da confermare"} / ${assignment.vehicle_label || "Mezzo N/D"}` : "Non assegnato"}</td><td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${unassigned ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}>{unassigned ? "In attesa" : instance.service.status}</span></td>
+                    <td className="px-3 py-2.5 font-semibold tabular-nums text-indigo-700">{instance.time}</td><td className="px-3 py-2.5 font-medium text-slate-800">{getCustomerFullName(instance.service)}</td><td className="px-3 py-2.5 text-slate-600">{hotelsById.get(instance.service.hotel_id)?.name ?? "—"}</td><td className="px-3 py-2.5 text-slate-600">{instance.service.vessel || instance.service.transport_code || "—"}</td><td className="px-3 py-2.5 font-semibold">{instance.service.pax}</td><td className="px-3 py-2.5 text-slate-600">{assignment ? `${assignment.driver_profile_id ? "Autista assegnato" : "Autista da confermare"} / ${assignment.vehicle_label || "Mezzo N/D"}` : "Non assegnato"}</td><td className="px-3 py-2.5"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${unassigned ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{unassigned ? "In attesa" : instance.service.status}</span></td>
                   </tr>;
                 })}
               </tbody>
@@ -429,9 +369,9 @@ export default function OperatorDashboardPage() {
         </section>
 
         <aside className="pms-panel p-5">
-          <h2 className="text-lg font-extrabold text-slate-950">Avvisi e attività</h2>
+          <h2 className="text-lg font-semibold text-slate-950">Avvisi e attività</h2>
           <div className="mt-3 divide-y divide-slate-100">
-            {[["Prenotazioni da verificare", inboxToReviewCount, "bg-rose-100 text-rose-700"], ["Servizi senza autista", unassignedServices.length, "bg-amber-100 text-amber-700"], ["Revisioni agenzie", pendingAgencyReviewCount, "bg-indigo-100 text-indigo-700"], ["Bus attivi GPS", activeBusGps ?? 0, "bg-violet-100 text-violet-700"]].map(([label, value, tone]) => <div key={String(label)} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="font-medium text-slate-700">{label}</span><span className={`min-w-8 rounded-lg px-2 py-1 text-center text-xs font-extrabold ${tone}`}>{value}</span></div>)}
+            {[["Prenotazioni da verificare", inboxToReviewCount, "bg-rose-100 text-rose-700"], ["Servizi senza autista", unassignedServices.length, "bg-amber-100 text-amber-700"], ["Revisioni agenzie", pendingAgencyReviewCount, "bg-indigo-100 text-indigo-700"], ["Bus attivi GPS", activeBusGps ?? 0, "bg-violet-100 text-violet-700"]].map(([label, value, tone]) => <div key={String(label)} className="flex items-center justify-between gap-3 py-3 text-sm"><span className="font-medium text-slate-700">{label}</span><span className={`min-w-8 rounded-lg px-2 py-1 text-center text-xs font-semibold tabular-nums ${tone}`}>{value}</span></div>)}
           </div>
           <Link href="/dispatch" className="btn-secondary mt-5 w-full">Vedi tutte le attività</Link>
         </aside>
@@ -440,7 +380,7 @@ export default function OperatorDashboardPage() {
       {/* ── Avvisi operativi ─────────────────────────────────────────────── */}
       {undeliveredReminderCount > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-          <p className="font-semibold mb-1">⏱ Reminder non consegnati oltre {Number.isFinite(reminderAlertMinutes) ? reminderAlertMinutes : 30} min: {undeliveredReminderCount}</p>
+          <p className="font-semibold mb-1">Reminder non consegnati oltre {Number.isFinite(reminderAlertMinutes) ? reminderAlertMinutes : 30} min: {undeliveredReminderCount}</p>
           <ul className="space-y-0.5 text-xs text-amber-800">
             {undeliveredReminderSample.slice(0, 5).map((service) => (
               <li key={service.id}>• {formatServiceSlot(service)} — {getCustomerFullName(service)}</li>
@@ -450,7 +390,7 @@ export default function OperatorDashboardPage() {
       )}
       {inboxToReviewCount > 0 && (
         <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-900">
-          <p className="font-semibold">📧 Inbox da processare: {inboxToReviewCount}</p>
+          <p className="font-semibold">Inbox da processare: {inboxToReviewCount}</p>
           <p className="mt-1 text-xs text-red-700">
             Apri <Link href="/inbox" className="underline font-semibold">Posta in arrivo</Link> per revisionare e confermare i draft.
           </p>
@@ -464,23 +404,23 @@ export default function OperatorDashboardPage() {
 
         {/* Lotti 48h */}
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100" style={{ background: "linear-gradient(90deg,#f0f9ff,#f5f3ff)" }}>
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">📦 Lotti operativi 48h</h2>
+              <h2 className="text-sm font-semibold text-slate-800">Lotti operativi 48h</h2>
               <p className="text-xs text-slate-500 mt-0.5">Bus linea vs altri servizi</p>
             </div>
             <Link href="/ops-summary" className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">Export →</Link>
           </div>
           <div className="grid grid-cols-2 gap-px bg-slate-100">
             <div className="bg-white px-5 py-4">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-blue-500 mb-2">Arrivi</p>
-              <div className="flex items-baseline gap-1"><span className="text-2xl font-extrabold text-slate-800">{nextArrivalsBus48h}</span><span className="text-xs text-slate-400">bus linea</span></div>
-              <div className="flex items-baseline gap-1 mt-1"><span className="text-2xl font-extrabold text-slate-800">{nextArrivalsOther48h}</span><span className="text-xs text-slate-400">altri</span></div>
+              <p className="mb-2 text-xs font-medium text-slate-500">Arrivi</p>
+              <div className="flex items-baseline gap-1"><span className="text-2xl font-semibold tabular-nums text-slate-800">{nextArrivalsBus48h}</span><span className="text-xs text-slate-400">bus linea</span></div>
+              <div className="flex items-baseline gap-1 mt-1"><span className="text-2xl font-semibold tabular-nums text-slate-800">{nextArrivalsOther48h}</span><span className="text-xs text-slate-400">altri</span></div>
             </div>
             <div className="bg-white px-5 py-4">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-purple-500 mb-2">Partenze</p>
-              <div className="flex items-baseline gap-1"><span className="text-2xl font-extrabold text-slate-800">{nextDeparturesBus48h}</span><span className="text-xs text-slate-400">bus linea</span></div>
-              <div className="flex items-baseline gap-1 mt-1"><span className="text-2xl font-extrabold text-slate-800">{nextDeparturesOther48h}</span><span className="text-xs text-slate-400">altri</span></div>
+              <p className="mb-2 text-xs font-medium text-slate-500">Partenze</p>
+              <div className="flex items-baseline gap-1"><span className="text-2xl font-semibold tabular-nums text-slate-800">{nextDeparturesBus48h}</span><span className="text-xs text-slate-400">bus linea</span></div>
+              <div className="flex items-baseline gap-1 mt-1"><span className="text-2xl font-semibold tabular-nums text-slate-800">{nextDeparturesOther48h}</span><span className="text-xs text-slate-400">altri</span></div>
             </div>
           </div>
           <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 text-xs text-slate-400">
@@ -490,9 +430,9 @@ export default function OperatorDashboardPage() {
 
         {/* Prossimi arrivi */}
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100" style={{ background: "linear-gradient(90deg,#eff6ff,#f0f9ff)" }}>
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">✈️ Prossimi arrivi 48h</h2>
+              <h2 className="text-sm font-semibold text-slate-800">Prossimi arrivi 48h</h2>
               <p className="text-xs text-slate-500 mt-0.5">Servizi in ingresso a breve</p>
             </div>
             <Link href="/ops-summary" className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">Tutti →</Link>
@@ -515,9 +455,9 @@ export default function OperatorDashboardPage() {
 
         {/* Prossime partenze */}
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100" style={{ background: "linear-gradient(90deg,#faf5ff,#f5f3ff)" }}>
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">🚀 Prossime partenze 48h</h2>
+              <h2 className="text-sm font-semibold text-slate-800">Prossime partenze 48h</h2>
               <p className="text-xs text-slate-500 mt-0.5">Rientri e uscite imminenti</p>
             </div>
           </div>

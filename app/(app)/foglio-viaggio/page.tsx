@@ -371,7 +371,7 @@ export default function FoglioViaggioPage() {
           <button disabled={!data?.total_services} className="rounded-xl border border-emerald-200 bg-white px-5 py-3 text-sm font-bold text-emerald-700 shadow-sm disabled:opacity-50">🟢 Invia WhatsApp</button>
           <button disabled={!data?.total_services} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-700 shadow-sm disabled:opacity-50">▣ Esporta Excel</button>
           {data && data.total_services > 0 && (
-            <button onClick={handlePrint} className="rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-blue-500/20">▤ Genera fogli</button>
+            <button onClick={handlePrint} className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-extrabold text-white shadow-sm">▤ Genera fogli</button>
           )}
         </div>
       </header>
@@ -439,7 +439,7 @@ export default function FoglioViaggioPage() {
                 const pax = group.services.reduce((sum, service) => sum + service.pax, 0);
                 const first = group.services[0];
                 return (
-                  <button key={group.vehicle_label} onClick={() => setSelectedVehicle(group.vehicle_label)} className={`w-full rounded-2xl border p-4 text-left transition ${isSelected ? "border-blue-500 bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-lg shadow-blue-500/20" : "border-slate-200 bg-white hover:border-blue-200 hover:bg-blue-50/40"}`}>
+                  <button key={group.vehicle_label} onClick={() => setSelectedVehicle(group.vehicle_label)} className={`w-full rounded-2xl border p-4 text-left transition ${isSelected ? "border-blue-500 bg-indigo-600 text-white shadow-sm" : "border-slate-200 bg-white hover:border-blue-200 hover:bg-blue-50/40"}`}>
                     <div className="flex items-center gap-3">
                       <span className={`grid h-10 w-10 place-items-center rounded-full text-sm font-extrabold ${isSelected ? "bg-white/20 text-white" : group.isUnassigned ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-500"}`}>{group.isUnassigned ? "!" : group.vehicle_label.slice(0, 2).toUpperCase()}</span>
                       <div className="min-w-0 flex-1">
@@ -461,7 +461,7 @@ export default function FoglioViaggioPage() {
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-4">
-                  <span className="grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-lg font-extrabold text-white">{selectedGroup?.isUnassigned ? "!" : selectedGroup?.vehicle_label.slice(0, 2).toUpperCase()}</span>
+                  <span className="grid h-14 w-14 place-items-center rounded-full bg-indigo-600 text-lg font-extrabold text-white">{selectedGroup?.isUnassigned ? "!" : selectedGroup?.vehicle_label.slice(0, 2).toUpperCase()}</span>
                   <div>
                     <h2 className="text-2xl font-extrabold text-slate-950">Foglio autista</h2>
                     <p className="font-bold text-slate-700">{selectedGroup?.isUnassigned ? "Servizi non assegnati" : selectedGroup?.vehicle_label}</p>

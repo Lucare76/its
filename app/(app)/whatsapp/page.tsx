@@ -1815,7 +1815,7 @@ export default function WhatsAppInboxPage() {
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-2xl text-white shadow-lg shadow-emerald-500/25">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-2xl text-white shadow-sm">
               ☎
             </span>
             <div>
@@ -1836,7 +1836,7 @@ export default function WhatsAppInboxPage() {
               setError("");
               setMobileView("chat");
             }}
-            className="flex h-12 shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-black text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700"
+            className="flex h-12 shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-black text-white shadow-sm transition hover:bg-blue-700"
           >
             <IconPlus />
             Nuovo messaggio

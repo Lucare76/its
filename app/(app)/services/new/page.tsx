@@ -714,7 +714,7 @@ export default function OpsNewBookingPage() {
           {fieldErrors.pax ? <span className="mt-1 block text-xs text-rose-700">{fieldErrors.pax}</span> : null}
         </label>
         {isMedmarKind ? (
-          <div className="md:col-span-2 lg:col-span-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4 shadow-sm">
+          <div className="md:col-span-2 lg:col-span-4 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-bold text-indigo-950">Passeggeri Formula MEDMAR</p>

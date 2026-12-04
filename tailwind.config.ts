@@ -16,6 +16,23 @@ const config: Config = {
         success: "var(--color-success)",
         warning: "var(--color-warning)",
         danger: "var(--color-danger)",
+        signal: "var(--color-signal)",
+        // "indigo" era usato in tutto il gestionale come colore primario (761
+        // occorrenze), con gradienti viola. Lo rimappiamo sul blu del logo ITS:
+        // un solo punto da cambiare, reversibile. 600 su bianco = 5.6:1.
+        indigo: {
+          50: "#f2f7fb",
+          100: "#e2edf6",
+          200: "#c5dbed",
+          300: "#9cc0e0",
+          400: "#6a9fcd",
+          500: "#3f80bd",
+          600: "#2b6aa6",
+          700: "#225788",
+          800: "#1d466d",
+          900: "#1a3b5a",
+          950: "#11263b"
+        },
         brand: {
           50: "#f3f9fe",
           100: "#e1eef9",
@@ -45,6 +62,13 @@ const config: Config = {
           400: "#9fd4cf",
           500: "#78b7b0"
         }
+      },
+      // Gerarchia da dimensione e colore, non dal peso: i pesi pesanti
+      // (bold 957 usi, extrabold/black 232) si fermano a 600.
+      fontWeight: {
+        bold: "600",
+        extrabold: "600",
+        black: "600"
       },
       boxShadow: {
         soft: "0 18px 55px rgba(7, 26, 44, 0.08)"
