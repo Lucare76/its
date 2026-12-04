@@ -20,6 +20,7 @@ type SummaryRow = {
   logged_km: number;
   fuel_liters: number;
   fuel_interval_km: number;
+  fuel_anomalies?: number;
 };
 
 type TimelineRow = {
@@ -41,7 +42,7 @@ type Payload = {
   year: string;
   summary: SummaryRow[];
   timeline: TimelineRow[];
-  totals: { maintenance_cost: number; fuel_cost: number; total_cost: number; logged_km: number; fuel_liters: number; fuel_interval_km: number };
+  totals: { maintenance_cost: number; fuel_cost: number; total_cost: number; logged_km: number; fuel_liters: number; fuel_interval_km: number; fuel_anomalies?: number };
 };
 
 async function accessToken() {
@@ -196,7 +197,7 @@ export default function FleetReportsPage() {
           { label: "Carburante", value: totals ? fmt(totals.fuel_cost) : "-", sub: totals ? `${((totals.fuel_cost / Math.max(totals.total_cost, 1)) * 100).toFixed(0)}% del totale` : "-", color: "text-amber-700" },
           { label: "Manutenzione", value: totals ? fmt(totals.maintenance_cost) : "-", sub: totals ? `${((totals.maintenance_cost / Math.max(totals.total_cost, 1)) * 100).toFixed(0)}% del totale` : "-", color: "text-orange-700" },
           { label: "Costo/km", value: costPerKm != null ? `EUR ${costPerKm.toFixed(3)}` : "-", sub: totals ? `su ${totalsLoggedKm.toLocaleString("it-IT")} km` : "dati insufficienti", color: "text-teal-700" },
-          { label: "Consumo medio", value: avgKmPerLiter != null ? `${avgKmPerLiter.toFixed(2)} km/L` : "-", sub: totals ? `calcolato su ${totalsFuelLiters.toFixed(2).replace(".", ",")} L` : "dati insufficienti", color: "text-sky-700" },
+          { label: "Consumo medio", value: avgKmPerLiter != null ? `${avgKmPerLiter.toFixed(2)} km/L` : "-", sub: totals ? `calcolato su ${totalsFuelLiters.toFixed(2).replace(".", ",")} L${totals.fuel_anomalies ? ` · ${totals.fuel_anomalies} rifornimenti esclusi (km incoerenti)` : ""}` : "dati insufficienti", color: "text-sky-700" },
           { label: "Consumo per 100 km", value: avgLitersPer100Km != null ? `${avgLitersPer100Km.toFixed(1)} L/100 km` : "-", sub: totals ? `su ${totalsFuelIntervalKm.toLocaleString("it-IT")} km da rifornimenti` : "dati insufficienti", color: "text-violet-700" },
         ].map((kpi) => (
           <div key={kpi.label} className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
@@ -339,6 +340,12 @@ export default function FleetReportsPage() {
                       </td>
                       <td className="hidden py-2.5 pr-4 text-right text-sky-700 lg:table-cell">
                         {averageKmPerLiter != null ? formatKmPerLiter(rowFuelIntervalKm, rowFuelLiters) : "-"}
+                        {row.fuel_anomalies ? (
+                          <span className="ml-1 inline-flex rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                            title="Rifornimenti esclusi dalla media: km più bassi del precedente o consumo impossibile. Controlla i km inseriti in Rifornimenti.">
+                            {row.fuel_anomalies} escl.
+                          </span>
+                        ) : null}
                       </td>
                       <td className="hidden py-2.5 pr-4 text-right text-violet-700 lg:table-cell">
                         {averageLitersPer100Km != null ? formatLitersPer100Km(rowFuelIntervalKm, rowFuelLiters) : "-"}
