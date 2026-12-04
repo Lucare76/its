@@ -1389,11 +1389,12 @@ td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
 
           {/* Desktop table (hidden on <sm) */}
           <SectionCard className="hidden sm:block">
-            <div className="overflow-x-auto">
+            {/* Scorre dentro il riquadro, così l'intestazione resta visibile */}
+            <div className="max-h-[70vh] overflow-auto">
               <table className="w-full text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_rgb(226_232_240)]">
                   <tr className="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    <th className="pb-3 pr-3">Mezzo</th>
+                    <th className="pb-3 pr-3 pt-2">Mezzo</th>
                     <th className="pb-3 pr-3">Stato</th>
                     <th className="hidden pb-3 pr-3 md:table-cell">Ind.</th>
                     <th className="pb-3 pr-3">Assicurazione</th>
