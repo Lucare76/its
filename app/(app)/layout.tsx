@@ -29,7 +29,7 @@ import {
 } from "@/lib/app-shell-nav";
 import { ensureSupabaseClientReady, getE2ETestSessionOverride } from "@/lib/supabase/client-session";
 import { hasStoredAuthSession, hasSupabaseEnv, supabase } from "@/lib/supabase/client";
-import { needsInboxReview } from "@/lib/inbox-review";
+import { INBOX_REVIEW_PROJECTION, inboxReviewPayload, needsInboxReview, type InboxReviewProjection } from "@/lib/inbox-review";
 import { MotivationalModal } from "@/components/motivational-modal";
 import type { UserRole } from "@/lib/types";
 
@@ -615,15 +615,18 @@ export default function AppShellLayout({ children }: Readonly<{ children: React.
     let isActive = true;
 
     const refreshPendingCount = async (tenantId: string) => {
+      // Solo i 4 campi di parsed_json letti da needsInboxReview: "->" restituisce
+      // il valore JSON tipizzato, quindi la logica resta identica ma non scarichiamo
+      // più l'intero parsed_json (fino a 2000 righe) a ogni evento Realtime.
       const { data, error } = await client
         .from("inbound_emails")
-        .select("id, parsed_json")
+        .select(INBOX_REVIEW_PROJECTION)
         .eq("tenant_id", tenantId)
         .order("created_at", { ascending: false })
         .limit(2000);
       if (!isActive || error) return;
-      const rows = (data ?? []) as Array<{ parsed_json: unknown }>;
-      setInboxPendingCount(rows.filter((row) => needsInboxReview(row.parsed_json)).length);
+      const rows = (data ?? []) as unknown as InboxReviewProjection[];
+      setInboxPendingCount(rows.filter((row) => needsInboxReview(inboxReviewPayload(row))).length);
     };
 
     const refreshAgencyReviewCount = async (tenantId: string) => {
