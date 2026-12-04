@@ -136,7 +136,7 @@ async function loadState(auth: Exclude<Awaited<ReturnType<typeof authorizePricin
     // (lib/hotel-geocoding.ts). Verified via full read of both functions.
     auth.admin
       .from("hotels")
-      .select("id, name, address, zone, lat, lng, geo_status, geo_source, geo_accuracy, geo_verified_at")
+      .select("id, name, address, city, zone, lat, lng, geo_status, geo_source, geo_accuracy, geo_verified_at, geo_verified_by, place_id, formatted_address")
       .eq("tenant_id", tenantId),
     auth.admin.from("bus_lot_configs").select("*").eq("tenant_id", tenantId)
   ]);

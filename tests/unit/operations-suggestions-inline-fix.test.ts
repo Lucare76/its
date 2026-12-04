@@ -35,4 +35,13 @@ describe("suggerimenti correggibili dal cruscotto", () => {
     const suggestions = generateSuggestions({ services: [svc("s1", { hotel_id: "h-na" })], assignments: [], hotels: [naples], now: NOW });
     expect(suggestions.filter((s) => s.type === "geo_issue")).toHaveLength(0);
   });
+
+  it("stessa regola della pagina Hotel: coordinate verificate a mano non danno avviso anche con zona incoerente", () => {
+    const verified = hotel("h-v", {
+      name: "HOTEL CASTIGLIONE VILLAGE", zone: "Forio", lat: 40.7425, lng: 13.9405,
+      geo_status: "verified", geo_source: "manual", geo_accuracy: "rooftop", geo_verified_at: "2026-11-01T10:00:00Z",
+    } as Partial<Hotel>);
+    const suggestions = generateSuggestions({ services: [svc("s1", { hotel_id: "h-v" })], assignments: [], hotels: [verified], now: NOW });
+    expect(suggestions.filter((s) => s.type === "geo_issue")).toHaveLength(0);
+  });
 });
