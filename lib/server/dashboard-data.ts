@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildOperationalInstances } from "@/lib/operational-service-instances";
-import { needsInboxReview } from "@/lib/inbox-review";
+import { countInboxToReview } from "@/lib/inbox-review";
 import { isInboxPdfReviewOpen, isInboxPdfTestNoise } from "@/lib/pdf/parser";
 import { getServicePdfOperationalMeta } from "@/lib/service-pdf-metadata";
 import type { InboundEmail, Service } from "@/lib/types";
@@ -93,33 +93,54 @@ export async function computeDashboardData({ admin, tenantId, today, next48h }: 
   const windowServices = await fetchWindowServices(admin, tenantId, rangeFrom, rangeTo);
   const serviceIds = windowServices.map((service) => service.id);
 
-  const [hotelsResult, assignments, inboundResult] = await Promise.all([
-    admin.from("hotels").select("id, name, zone").eq("tenant_id", tenantId),
-    fetchAssignmentsForServiceIds(admin, tenantId, serviceIds),
-    // Minimal projection: needsInboxReview/isInboxPdfReviewOpen/
-    // isInboxPdfTestNoise only ever read parsed_json (+ subject for the
-    // noise check) — never raw_text/body_html/body_text/raw_json, which is
-    // most of an inbound_emails row's actual size.
-    admin.from("inbound_emails").select("id, subject, parsed_json").eq("tenant_id", tenantId)
-  ]);
-
-  if (hotelsResult.error) throw hotelsResult.error;
-  if (inboundResult.error) throw inboundResult.error;
-
-  const inboundEmails = (inboundResult.data ?? []) as unknown as InboundEmail[];
-
+  // Email in arrivo: niente più download di tutta la posta storica (cresceva
+  // senza limite e oltre 1000 righe veniva troncata da PostgREST).
+  //  - inboxToReviewCount: contato dal database con gli stessi criteri di
+  //    needsInboxReview (stato non confermato, nessun servizio collegato);
+  //  - PDF da rivedere: il database restringe ai soli candidati (pdf_import
+  //    in bozza/anteprima o needs_review), poi le funzioni TS fanno il conto esatto;
+  //  - metadati PDF dei servizi di oggi: solo le email collegate a quei servizi.
   const todayInstances = buildOperationalInstances(windowServices).filter((instance) => instance.date === today);
   const todayServiceIds = new Set(todayInstances.map((instance) => instance.serviceId));
   const todayServices = windowServices.filter((service) => todayServiceIds.has(service.id));
+  const todayInboundIds = Array.from(new Set(
+    todayServices.map((service) => service.inbound_email_id).filter((id): id is string => typeof id === "string" && id.length > 0)
+  ));
+
+  const [hotelsResult, assignments, toReviewResult, pdfCandidatesResult, todayInboundResults] = await Promise.all([
+    admin.from("hotels").select("id, name, zone").eq("tenant_id", tenantId),
+    fetchAssignmentsForServiceIds(admin, tenantId, serviceIds),
+    countInboxToReview(admin, tenantId),
+    admin
+      .from("inbound_emails")
+      .select("id, subject, parsed_json")
+      .eq("tenant_id", tenantId)
+      .not("parsed_json->pdf_import", "is", null)
+      .or("parsed_json->pdf_import->>import_state.in.(draft,preview),parsed_json->>review_status.eq.needs_review")
+      .limit(1000),
+    Promise.all(
+      chunk(todayInboundIds, SERVICE_ID_CHUNK_SIZE).map((ids) =>
+        admin.from("inbound_emails").select("id, subject, parsed_json").eq("tenant_id", tenantId).in("id", ids)
+      )
+    )
+  ]);
+
+  if (hotelsResult.error) throw hotelsResult.error;
+  if (pdfCandidatesResult.error) throw pdfCandidatesResult.error;
+  const failedToday = todayInboundResults.find((result) => result.error);
+  if (failedToday?.error) throw failedToday.error;
+
+  const todayInboundEmails = todayInboundResults.flatMap((result) => (result.data ?? [])) as unknown as InboundEmail[];
   const todayPdfNeedsAttentionCount = todayServices.filter(
-    (service) => getServicePdfOperationalMeta(service, inboundEmails).reviewRecommended
+    (service) => getServicePdfOperationalMeta(service, todayInboundEmails).reviewRecommended
   ).length;
 
-  const inboxPdfNeedsReviewCount = inboundEmails.filter((email) => {
+  const pdfCandidates = (pdfCandidatesResult.data ?? []) as unknown as InboundEmail[];
+  const inboxPdfNeedsReviewCount = pdfCandidates.filter((email) => {
     const parsedJson = (email.parsed_json ?? null) as Record<string, unknown> | null;
     return !isInboxPdfTestNoise({ subject: email.subject, parsedJson }) && isInboxPdfReviewOpen(parsedJson);
   }).length;
-  const inboxToReviewCount = inboundEmails.filter((email) => needsInboxReview(email.parsed_json)).length;
+  const inboxToReviewCount = toReviewResult;
 
   // BUGFIX (post-14B): supabase/migrations/0001_schema.sql declares
   // services.reminder_status/sent_at, but this project's actual services

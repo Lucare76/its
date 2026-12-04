@@ -34,20 +34,38 @@ function splitTopLevel(input: string): string[] {
   return parts;
 }
 
+/** Legge un campo come PostgREST, incluse le path JSON: "a->b" (JSON) e "a->b->>c" (testo). */
+function readField(row: Row, field: string): unknown {
+  const parts = field.split(/(->>|->)/);
+  let value: unknown = row[parts[0]!];
+  for (let i = 1; i < parts.length; i += 2) {
+    const op = parts[i];
+    const key = parts[i + 1]!;
+    value = value && typeof value === "object" && !Array.isArray(value) ? (value as Row)[key] : undefined;
+    if (value === undefined || value === null) return null;
+    if (op === "->>") value = typeof value === "object" ? JSON.stringify(value) : String(value);
+  }
+  return value ?? null;
+}
+
 function parseSimpleClause(clause: string): { field: string; op: string; value: string } | null {
-  const match = clause.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.(gte|lte|eq)\.(.*)$/);
+  const match = clause.match(/^([a-zA-Z_][a-zA-Z0-9_>\-]*)\.(gte|lte|eq|is|in|not\.in)\.(.*)$/);
   if (!match) return null;
   const [, field, op, value] = match;
   return { field, op, value };
 }
 
 function evalSimpleClause(row: Row, clause: { field: string; op: string; value: string }): boolean {
-  const rowValue = row[clause.field];
+  const rowValue = readField(row, clause.field);
+  if (clause.op === "is" && clause.value === "null") return rowValue === null || rowValue === undefined;
   if (rowValue === null || rowValue === undefined) return false;
   const rv = String(rowValue);
   if (clause.op === "gte") return rv >= clause.value;
   if (clause.op === "lte") return rv <= clause.value;
   if (clause.op === "eq") return rv === clause.value;
+  const list = clause.value.replace(/^\(|\)$/g, "").split(",");
+  if (clause.op === "in") return list.includes(rv);
+  if (clause.op === "not.in") return !list.includes(rv);
   return false;
 }
 
@@ -65,7 +83,7 @@ function evalOrFilter(row: Row, filterStr: string): boolean {
   });
 }
 
-function selectBuilder(rows: Row[], opts?: { count?: "exact" }) {
+function selectBuilder(rows: Row[], opts?: { count?: "exact"; head?: boolean }) {
   let filtered = [...rows];
   const orderCriteria: Array<{ field: string; ascending: boolean }> = [];
   let limitN: number | null = null;
@@ -93,7 +111,11 @@ function selectBuilder(rows: Row[], opts?: { count?: "exact" }) {
       return builder;
     },
     not(field: string, op: string, value: unknown) {
-      if (op === "is" && value === null) filtered = filtered.filter((r) => r[field] !== null && r[field] !== undefined);
+      if (op === "is" && value === null) filtered = filtered.filter((r) => readField(r, field) !== null);
+      return builder;
+    },
+    is(field: string, value: unknown) {
+      if (value === null) filtered = filtered.filter((r) => readField(r, field) === null);
       return builder;
     },
     lt(field: string, value: unknown) {
@@ -115,7 +137,7 @@ function selectBuilder(rows: Row[], opts?: { count?: "exact" }) {
     },
     then(resolve: (v: { data: Row[]; error: null; count?: number }) => unknown, reject?: (e: unknown) => unknown) {
       const count = filtered.length;
-      const data = limitN !== null ? filtered.slice(0, limitN) : filtered;
+      const data = opts?.head ? [] : limitN !== null ? filtered.slice(0, limitN) : filtered;
       const result: { data: Row[]; error: null; count?: number } = { data, error: null };
       if (opts?.count === "exact") result.count = count;
       return Promise.resolve(result).then(resolve, reject);
@@ -128,7 +150,7 @@ function createFakeAdmin(seed: Partial<Record<string, Row[]>> = {}) {
   const tables: Record<string, Row[]> = { services: [], hotels: [], assignments: [], inbound_emails: [], ...seed };
   const admin = {
     from(table: string) {
-      return { select: (_cols?: string, opts?: { count?: "exact" }) => selectBuilder(tables[table] ?? [], opts) };
+      return { select: (_cols?: string, opts?: { count?: "exact"; head?: boolean }) => selectBuilder(tables[table] ?? [], opts) };
     }
   } as any;
   return { admin, tables };
@@ -258,6 +280,25 @@ describe("computeDashboardData — inbox review counts (minimal projection, not 
     const result = await computeDashboardData({ admin, tenantId: TENANT_A, today: "2026-08-16", next48h: "2026-08-18" });
     expect(result.inboxToReviewCount).toBe(2); // e1 + e3 (e3 has no linked_service_id/draft_service_id -> needsInboxReview default true)
     expect(result.inboxPdfNeedsReviewCount).toBe(1); // only e3
+  });
+
+  it("10b. il conteggio fatto dal database coincide con needsInboxReview su tutti i casi", async () => {
+    const { needsInboxReview } = await import("@/lib/inbox-review");
+    const emails: Row[] = [
+      { id: "a", tenant_id: TENANT_A, subject: "", parsed_json: null },
+      { id: "b", tenant_id: TENANT_A, subject: "", parsed_json: {} },
+      { id: "c", tenant_id: TENANT_A, subject: "", parsed_json: { review_status: "ready_operational" } },
+      { id: "d", tenant_id: TENANT_A, subject: "", parsed_json: { review_status: "needs_review", linked_service_id: "svc-1" } },
+      { id: "e", tenant_id: TENANT_A, subject: "", parsed_json: { pdf_import: { linked_service_id: "svc-2" } } },
+      { id: "f", tenant_id: TENANT_A, subject: "", parsed_json: { draft_service_id: "svc-3" } },
+      { id: "g", tenant_id: TENANT_A, subject: "", parsed_json: { review_status: "pending", pdf_import: { import_state: "draft" } } },
+      { id: "h", tenant_id: "altro-tenant", subject: "", parsed_json: {} },
+    ];
+    const { admin } = createFakeAdmin({ inbound_emails: emails });
+    const result = await computeDashboardData({ admin, tenantId: TENANT_A, today: "2026-08-16", next48h: "2026-08-18" });
+    const expected = emails.filter((e) => e.tenant_id === TENANT_A && needsInboxReview(e.parsed_json)).length;
+    expect(expected).toBe(4); // a, b, f, g
+    expect(result.inboxToReviewCount).toBe(expected);
   });
 
   it("11. e2e test-noise PDF emails are excluded from inbox_pdf_needs_review_count", async () => {

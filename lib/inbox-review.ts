@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 /**
  * Proiezione PostgREST minima per contare le email da revisionare senza
  * scaricare l'intero parsed_json. "->" (non "->>") mantiene il tipo JSON,
@@ -37,4 +39,22 @@ export function needsInboxReview(parsedJson: unknown): boolean {
   if (typeof pdfImport?.linked_service_id === "string") return false;
   if (draftServiceId) return true;
   return true;
+}
+
+/**
+ * Conta le email da revisionare direttamente nel database, con gli stessi
+ * criteri di needsInboxReview: stato non confermato e nessun servizio
+ * collegato (né diretto né da import PDF). Non scarica righe e non viene
+ * troncato a 1000 come una select normale.
+ */
+export async function countInboxToReview(client: SupabaseClient, tenantId: string): Promise<number> {
+  const { count, error } = await client
+    .from("inbound_emails")
+    .select("id", { count: "exact", head: true })
+    .eq("tenant_id", tenantId)
+    .or("parsed_json->>review_status.is.null,parsed_json->>review_status.not.in.(confirmed,ready_operational)")
+    .is("parsed_json->>linked_service_id", null)
+    .is("parsed_json->pdf_import->>linked_service_id", null);
+  if (error) throw error;
+  return count ?? 0;
 }
