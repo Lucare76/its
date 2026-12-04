@@ -139,7 +139,7 @@ function fmtDate(value: string) {
 }
 
 function fmtLiters(value: number) {
-  return `${value.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`;
+  return `${value.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`;
 }
 
 function fmtUnitPrice(record: FuelRecord) {
@@ -604,7 +604,7 @@ export default function FleetFuelPage() {
         {[
           { label: "Da approvare", value: String(counts.pending), note: "richiedono controllo", tone: "amber" },
           { label: "Costo approvato", value: fmtMoney(fuelSummary.totalCost), note: dateFrom || dateTo ? "nel periodo selezionato" : "tutti i periodi", tone: "blue" },
-          { label: "Litri approvati", value: `${fuelSummary.totalLiters.toLocaleString("it-IT", { maximumFractionDigits: 1 })} L`, note: "rifornimenti validati", tone: "emerald" },
+          { label: "Litri approvati", value: `${fuelSummary.totalLiters.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} L`, note: "rifornimenti validati", tone: "emerald" },
           { label: "Prezzo medio", value: fuelSummary.averagePrice != null ? `EUR ${fuelSummary.averagePrice.toLocaleString("it-IT", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}/L` : "-", note: "costo / litri", tone: "violet" },
         ].map((item) => (
           <div key={item.label} className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
@@ -740,7 +740,7 @@ export default function FleetFuelPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-slate-500">
                   Litri
-                  <input className="input-saas mt-1 w-full" type="number" min="0" value={editModal.form.liters}
+                  <input className="input-saas mt-1 w-full" type="number" min="0" step="0.01" value={editModal.form.liters}
                     onChange={e => setEditModal(m => m ? { ...m, form: { ...m.form, liters: e.target.value } } : null)} />
                 </label>
                 <label className="text-xs font-semibold text-slate-500">
