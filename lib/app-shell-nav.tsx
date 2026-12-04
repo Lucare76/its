@@ -352,6 +352,7 @@ export const SETTINGS_GROUPS: NavGroup[] = [
       { href: "/settings/users", label: "Utenti", icon: "R" },
       { href: "/hotels", label: "Hotel", icon: "H" },
       { href: "/settings/tenant", label: "Profilo azienda", icon: "🏢" },
+      { href: "/settings/documenti-aziendali", label: "Documenti aziendali", icon: "📄" },
     ]
   },
   {
