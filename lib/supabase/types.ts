@@ -2419,6 +2419,109 @@ export type Database = {
           },
         ]
       }
+      company_document_alerts_sent: {
+        Row: {
+          document_id: string
+          due_date: string
+          id: string
+          sent_at: string
+          stage: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          document_id: string
+          due_date: string
+          id?: string
+          sent_at?: string
+          stage: string
+          tenant_id: string
+        }
+        Update: {
+          document_id?: string
+          due_date?: string
+          id?: string
+          sent_at?: string
+          stage?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_document_alerts_sent_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "company_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "company_document_alerts_sent_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      company_documents: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          created_by: string | null
+          doc_type: string
+          document_name: string | null
+          document_path: string | null
+          document_uploaded_at: string | null
+          expiry_date: string | null
+          id: string
+          issued_on: string | null
+          note: string | null
+          tenant_id: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          doc_type: string
+          document_name?: string | null
+          document_path?: string | null
+          document_uploaded_at?: string | null
+          expiry_date?: string | null
+          id?: string
+          issued_on?: string | null
+          note?: string | null
+          tenant_id: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          doc_type?: string
+          document_name?: string | null
+          document_path?: string | null
+          document_uploaded_at?: string | null
+          expiry_date?: string | null
+          id?: string
+          issued_on?: string | null
+          note?: string | null
+          tenant_id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_documents_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       daily_availability_confirmations: {
         Row: {
           confirmed: boolean
