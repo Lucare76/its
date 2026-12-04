@@ -297,11 +297,11 @@ export default function FleetReportsPage() {
         ) : payload.summary.length === 0 ? (
           <p className="py-8 text-center text-sm text-slate-400">Nessun dato nel periodo selezionato</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full text-sm">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_rgb(226_232_240)]">
                 <tr className="border-b border-slate-200 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                  <th className="pb-3 pr-4">Mezzo</th>
+                  <th className="pb-3 pr-4 pt-2">Mezzo</th>
                   <th className="hidden pb-3 pr-4 sm:table-cell">Targa</th>
                   <th className="pb-3 pr-4 text-right">Carburante</th>
                   <th className="pb-3 pr-4 text-right">Manutenzione</th>
