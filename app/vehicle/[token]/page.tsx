@@ -743,9 +743,7 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                 <label style={labelStyle}>Con quale carta hai pagato? *</label>
                 <select required value={fuelSupplier} onChange={(e) => setFuelSupplier(e.target.value)} style={inputStyle}>
                   <option value="">Seleziona</option>
-                  {FUEL_PAYMENT_METHODS.map((method) => <option key={method} value={method}>
-                    {method === "CONTANTI" ? "Contanti — ho pagato io" : FUEL_PAYMENT_LABELS[method]}
-                  </option>)}
+                  {FUEL_PAYMENT_METHODS.map((method) => <option key={method} value={method}>{FUEL_PAYMENT_LABELS[method]}</option>)}
                 </select>
                 <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>
                   Scegli la carta usata, non la marca del distributore: con la carta UTA a una pompa Q8 scegli UTA.
