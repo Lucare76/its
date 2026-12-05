@@ -250,36 +250,26 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     mocks.checkRateLimit.mockResolvedValue({ allowed: true });
   });
 
-  it("salva il fornitore scelto dall'autista e scorpora l'IVA solo per UTA", async () => {
+  it("QR: solo contanti / carta di credito; carte aziendali e pagamenti sconosciuti rifiutati", async () => {
     const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
     mocks.createClient.mockReturnValue(fake.admin);
-    const uta = await callPost({ action: "fuel", liters: 25, cost: 50, station: "Q8", invoice_supplier: "UTA", driver_name: "Mario Rossi" });
-    const eni = await callPost({ action: "fuel", liters: 25, cost: 50, station: "ENI", invoice_supplier: "ENI", driver_name: "  Luigi Bianchi  " });
-    expect(uta.status).toBe(200);
-    expect(eni.status).toBe(200);
-    expect(fake.tables.vehicle_fuel[0]).toMatchObject({ invoice_supplier: "UTA", cost: 40.9836, gross_cost: 50, submitted_via_qr: true, driver_name: "Mario Rossi" });
-    expect(fake.tables.vehicle_fuel[1]).toMatchObject({ invoice_supplier: "ENI", cost: 50, gross_cost: null, submitted_via_qr: true, driver_name: "Luigi Bianchi" });
-  });
-
-  it("QR: accetta carta Q8 e contanti; contanti richiede l'importo; rifiuta pagamenti sconosciuti", async () => {
-    const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
-    mocks.createClient.mockReturnValue(fake.admin);
-    const q8 = await callPost({ action: "fuel", liters: 30, cost: 60, invoice_supplier: "Q8", station: "Forio", driver_name: "Mario Rossi" });
-    const cash = await callPost({ action: "fuel", liters: 20, cost: 40, invoice_supplier: "contanti", station: "Forio", driver_name: "Mario Rossi" });
-    expect([q8.status, cash.status]).toEqual([200, 200]);
-    // Contanti: nessuna conversione netto UTA, l'importo è quello da rimborsare.
-    expect(fake.tables.vehicle_fuel[1]).toMatchObject({ invoice_supplier: "CONTANTI", cost: 40, gross_cost: null });
+    const cash = await callPost({ action: "fuel", liters: 20, cost: 40, invoice_supplier: "contanti", station: "Forio", driver_name: "  Mario Rossi  " });
+    expect(cash.status).toBe(200);
+    expect(fake.tables.vehicle_fuel[0]).toMatchObject({ invoice_supplier: "CONTANTI", cost: 40, gross_cost: null, submitted_via_qr: true, driver_name: "Mario Rossi" });
+    const cards = await Promise.all(["ENI", "UTA", "Q8"].map((card) =>
+      callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: card, station: "Forio", driver_name: "Mario Rossi" })));
+    expect(cards.map((r) => r.status)).toEqual([400, 400, 400]);
     const noCost = await callPost({ action: "fuel", liters: 20, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "Mario Rossi" });
     const unknown = await callPost({ action: "fuel", liters: 20, cost: 40, invoice_supplier: "SHELL", station: "Forio", driver_name: "Mario Rossi" });
     expect([noCost.status, unknown.status]).toEqual([400, 400]);
     expect(await noCost.json()).toEqual({ error: "Pagato con contanti o carta di credito: inserisci l'importo pagato." });
-    expect(fake.tables.vehicle_fuel).toHaveLength(2);
+    expect(fake.tables.vehicle_fuel).toHaveLength(1);
   });
 
   it("QR: località del distributore obbligatoria (assente, vuota o di un carattere)", async () => {
     const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
     mocks.createClient.mockReturnValue(fake.admin);
-    const base = { action: "fuel", liters: 25, cost: 50, invoice_supplier: "ENI", driver_name: "Mario Rossi" };
+    const base = { action: "fuel", liters: 25, cost: 50, invoice_supplier: "CONTANTI", driver_name: "Mario Rossi" };
     const results = await Promise.all([
       callPost(base), callPost({ ...base, station: "   " }), callPost({ ...base, station: "F" }),
     ]);
@@ -294,9 +284,9 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
   it("rifiuta il rifornimento QR senza nome autista (assente o solo spazi)", async () => {
     const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
     mocks.createClient.mockReturnValue(fake.admin);
-    const missing = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "ENI", station: "Forio" });
-    const blank = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "ENI", station: "Forio", driver_name: "   " });
-    const tooLong = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "ENI", station: "Forio", driver_name: "x".repeat(121) });
+    const missing = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "CONTANTI", station: "Forio" });
+    const blank = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "   " });
+    const tooLong = await callPost({ action: "fuel", liters: 25, cost: 50, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "x".repeat(121) });
     expect([missing.status, blank.status, tooLong.status]).toEqual([400, 400, 400]);
     expect(await missing.json()).toEqual({ error: "Nome autista obbligatorio." });
     expect(fake.tables.vehicle_fuel).toHaveLength(0);
@@ -464,7 +454,7 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     const fakeFuel = createFakeAdmin({ vehicles: [baseVehicle()] });
     fakeFuel.setError("vehicle_fuel", "insert", { message: DISTINCTIVE_FUEL_ERROR });
     mocks.createClient.mockReturnValue(fakeFuel.admin);
-    expect((await callPost({ action: "fuel", liters: 40, invoice_supplier: "ENI", station: "Forio", driver_name: "Mario Rossi" })).status).toBe(500);
+    expect((await callPost({ action: "fuel", liters: 40, cost: 80, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "Mario Rossi" })).status).toBe(500);
   });
 
   it("13. fallback generico corretto per ciascun ramo", async () => {
@@ -486,7 +476,7 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     const fakeFuel = createFakeAdmin({ vehicles: [baseVehicle()] });
     fakeFuel.setError("vehicle_fuel", "insert", { message: DISTINCTIVE_FUEL_ERROR });
     mocks.createClient.mockReturnValue(fakeFuel.admin);
-    const bodyFuel = await (await callPost({ action: "fuel", liters: 40, invoice_supplier: "ENI", station: "Forio", driver_name: "Mario Rossi" })).json();
+    const bodyFuel = await (await callPost({ action: "fuel", liters: 40, cost: 80, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "Mario Rossi" })).json();
     expect(bodyFuel).toEqual({ error: "Impossibile registrare il rifornimento." });
   });
 
@@ -507,7 +497,7 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     const fakeFuel = createFakeAdmin({ vehicles: [baseVehicle()] });
     fakeFuel.setError("vehicle_fuel", "insert", { message: DISTINCTIVE_FUEL_ERROR });
     mocks.createClient.mockReturnValue(fakeFuel.admin);
-    assertNoForbiddenFields(await (await callPost({ action: "fuel", liters: 40, invoice_supplier: "ENI", station: "Forio", driver_name: "Mario Rossi" })).json());
+    assertNoForbiddenFields(await (await callPost({ action: "fuel", liters: 40, cost: 80, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "Mario Rossi" })).json());
   });
 
   it("15. nessun oggetto error serializzato: body.error è sempre una stringa", async () => {
