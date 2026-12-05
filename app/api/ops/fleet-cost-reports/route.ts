@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { fetchAllRows } from "@/lib/server/fetch-all-rows";
-import { isPlausibleKmPerLiter } from "@/lib/fleet-fuel-consumption";
+import { fuelIntervals, sortFuelReadings } from "@/lib/fleet-fuel-consumption";
 
 export const runtime = "nodejs";
 
@@ -155,39 +155,26 @@ export async function GET(request: NextRequest) {
   }
 
   for (const [vehicleId, entries] of fuelByVehicle.entries()) {
-    entries.sort((left, right) => {
-      const byDate = left.fuel_date.localeCompare(right.fuel_date);
-      if (byDate !== 0) return byDate;
-      const leftKm = left.km_at_fuel ?? -1;
-      const rightKm = right.km_at_fuel ?? -1;
-      if (leftKm !== rightKm) return leftKm - rightKm;
-      return (left.created_at ?? "").localeCompare(right.created_at ?? "");
-    });
-
-    for (let index = 1; index < entries.length; index += 1) {
-      const previous = entries[index - 1];
-      const current = entries[index];
+    // I litri dei rifornimenti senza km si sommano all'intervallo successivo:
+    // prima si dividevano i km di più pieni per i litri di uno solo.
+    for (const interval of fuelIntervals(sortFuelReadings(entries))) {
+      const current = interval.entry;
       if (!current.fuel_date.startsWith(selectedYear)) continue;
-      if (typeof previous.km_at_fuel !== "number" || typeof current.km_at_fuel !== "number") continue;
-      if (typeof current.liters !== "number" || current.liters <= 0) continue;
-
-      const intervalKm = current.km_at_fuel - previous.km_at_fuel;
       const summaryRow = summaryMap.get(vehicleId);
-      // km che scendono o consumo impossibile: quasi sempre un km scritto male
-      // in uno dei due rifornimenti. Si esclude dalla media e si segnala.
-      if (intervalKm <= 0 || !isPlausibleKmPerLiter(intervalKm, current.liters)) {
+      // km che scendono o consumo impossibile: quasi sempre un km scritto male.
+      // Si esclude dalla media e si segnala.
+      if (!interval.plausible) {
         if (summaryRow) summaryRow.fuel_anomalies += 1;
         continue;
       }
-
       const bucket = period === "yearly" ? yearKey(current.fuel_date) : monthKey(current.fuel_date);
       if (summaryRow) {
-        summaryRow.fuel_liters += current.liters;
-        summaryRow.fuel_interval_km += intervalKm;
+        summaryRow.fuel_liters += interval.liters;
+        summaryRow.fuel_interval_km += interval.intervalKm;
       }
       const timelineRow = ensureTimeline(vehicleId, bucket);
-      timelineRow.fuel_liters += current.liters;
-      timelineRow.fuel_interval_km += intervalKm;
+      timelineRow.fuel_liters += interval.liters;
+      timelineRow.fuel_interval_km += interval.intervalKm;
     }
   }
 
