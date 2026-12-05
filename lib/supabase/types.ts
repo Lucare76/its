@@ -2464,6 +2464,7 @@ export type Database = {
       }
       company_documents: {
         Row: {
+          alert_days: number[] | null
           archived_at: string | null
           created_at: string
           created_by: string | null
@@ -2481,6 +2482,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          alert_days?: number[] | null
           archived_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -2497,6 +2499,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          alert_days?: number[] | null
           archived_at?: string | null
           created_at?: string
           created_by?: string | null
