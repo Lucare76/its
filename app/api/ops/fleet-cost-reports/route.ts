@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
+import { fetchAllRows } from "@/lib/server/fetch-all-rows";
+import { isPlausibleKmPerLiter } from "@/lib/fleet-fuel-consumption";
 
 export const runtime = "nodejs";
 
@@ -23,6 +26,7 @@ type SummaryAccumulator = {
   logged_km: number;
   fuel_liters: number;
   fuel_interval_km: number;
+  fuel_anomalies: number;
 };
 
 type TimelineAccumulator = {
@@ -42,14 +46,31 @@ export async function GET(request: NextRequest) {
   const period = searchParams.get("period") === "yearly" ? "yearly" : "monthly";
   const selectedYear = searchParams.get("year") ?? new Date().toISOString().slice(0, 4);
 
-  const [{ data: vehicles, error: vehiclesError }, { data: maintenance, error: maintenanceError }, { data: fuel, error: fuelError }, { data: kmLogs, error: kmError }] = await Promise.all([
-    auth.admin.from("vehicles").select("id, label, plate, license_number, km").eq("tenant_id", auth.membership.tenant_id).order("label"),
-    auth.admin.from("vehicle_maintenance").select("vehicle_id, maintenance_date, cost").eq("tenant_id", auth.membership.tenant_id),
-    auth.admin.from("vehicle_fuel").select("vehicle_id, fuel_date, cost, liters, km_at_fuel, created_at").eq("tenant_id", auth.membership.tenant_id).eq("approval_status", "approved"),
-    auth.admin.from("vehicle_km_logs").select("vehicle_id, start_at, start_km, end_km"),
+  const tenantId = auth.membership.tenant_id;
+  const db = auth.admin as unknown as SupabaseClient;
+  // Il database restituisce al massimo 1000 righe per lettura: senza
+  // paginazione il report calcolava su dati troncati.
+  const { data: vehicles, error: vehiclesError } = await fetchAllRows<{ id: string; label: string; plate: string | null; license_number: string | null; km: number | null }>(
+    (from, to) => db.from("vehicles").select("id, label, plate, license_number, km").eq("tenant_id", tenantId).order("label").order("id").range(from, to),
+  );
+  if (vehiclesError) return NextResponse.json({ error: vehiclesError.message }, { status: 500 });
+  const tenantVehicleIds = (vehicles ?? []).map((vehicle) => vehicle.id);
+  const [{ data: maintenance, error: maintenanceError }, { data: fuel, error: fuelError }, { data: kmLogs, error: kmError }] = await Promise.all([
+    fetchAllRows<{ vehicle_id: string; maintenance_date: string; cost: number | null }>(
+      (from, to) => db.from("vehicle_maintenance").select("id, vehicle_id, maintenance_date, cost").eq("tenant_id", tenantId).order("id").range(from, to),
+    ),
+    fetchAllRows<{ vehicle_id: string; fuel_date: string; cost: number | null; liters: number | null; km_at_fuel: number | null; created_at: string | null }>(
+      (from, to) => db.from("vehicle_fuel").select("id, vehicle_id, fuel_date, cost, liters, km_at_fuel, created_at").eq("tenant_id", tenantId).eq("approval_status", "approved").order("id").range(from, to),
+    ),
+    // vehicle_km_logs non ha tenant_id: si filtra sui mezzi dell'azienda.
+    tenantVehicleIds.length === 0
+      ? Promise.resolve({ data: [] as Array<{ vehicle_id: string; start_at: string; start_km: number | null; end_km: number | null }>, error: null })
+      : fetchAllRows<{ vehicle_id: string; start_at: string; start_km: number | null; end_km: number | null }>(
+          (from, to) => db.from("vehicle_km_logs").select("id, vehicle_id, start_at, start_km, end_km").in("vehicle_id", tenantVehicleIds).order("id").range(from, to),
+        ),
   ]);
 
-  const error = vehiclesError || maintenanceError || fuelError || kmError;
+  const error = maintenanceError || fuelError || kmError;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const vehicleIds = new Set((vehicles ?? []).map((vehicle) => vehicle.id));
@@ -65,6 +86,7 @@ export async function GET(request: NextRequest) {
     logged_km: 0,
     fuel_liters: 0,
     fuel_interval_km: 0,
+    fuel_anomalies: 0,
   })) satisfies SummaryAccumulator[];
   const summaryMap = new Map<string, SummaryAccumulator>(summary.map((row) => [row.vehicle_id, row]));
   const timelineMap = new Map<string, TimelineAccumulator>();
@@ -150,10 +172,15 @@ export async function GET(request: NextRequest) {
       if (typeof current.liters !== "number" || current.liters <= 0) continue;
 
       const intervalKm = current.km_at_fuel - previous.km_at_fuel;
-      if (intervalKm <= 0) continue;
+      const summaryRow = summaryMap.get(vehicleId);
+      // km che scendono o consumo impossibile: quasi sempre un km scritto male
+      // in uno dei due rifornimenti. Si esclude dalla media e si segnala.
+      if (intervalKm <= 0 || !isPlausibleKmPerLiter(intervalKm, current.liters)) {
+        if (summaryRow) summaryRow.fuel_anomalies += 1;
+        continue;
+      }
 
       const bucket = period === "yearly" ? yearKey(current.fuel_date) : monthKey(current.fuel_date);
-      const summaryRow = summaryMap.get(vehicleId);
       if (summaryRow) {
         summaryRow.fuel_liters += current.liters;
         summaryRow.fuel_interval_km += intervalKm;
@@ -194,8 +221,9 @@ export async function GET(request: NextRequest) {
     acc.logged_km += row.logged_km;
     acc.fuel_liters += row.fuel_liters;
     acc.fuel_interval_km += row.fuel_interval_km;
+    acc.fuel_anomalies += row.fuel_anomalies;
     return acc;
-  }, { maintenance_cost: 0, fuel_cost: 0, total_cost: 0, logged_km: 0, fuel_liters: 0, fuel_interval_km: 0 });
+  }, { maintenance_cost: 0, fuel_cost: 0, total_cost: 0, logged_km: 0, fuel_liters: 0, fuel_interval_km: 0, fuel_anomalies: 0 });
 
   return NextResponse.json({
     ok: true,
