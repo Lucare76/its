@@ -5,15 +5,21 @@ import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken, supabase } from "@/lib/supabase/client";
 import { VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import {
-  COMPANY_DOC_LABEL, COMPANY_DOC_TYPES, companyDocStatus, daysBetween,
-  type CompanyDocStatus, type CompanyDocType,
+  COMPANY_DOC_LABEL, COMPANY_DOC_TYPES, DEFAULT_DURATION, DURATION_UNIT_LABEL, addDuration, companyDocStatus,
+  daysBetween, describeAlertDays, parseAlertDaysInput,
+  type CompanyDocStatus, type CompanyDocType, type DurationUnit,
 } from "@/lib/company-documents";
 
 type Doc = {
   id: string; doc_type: CompanyDocType; title: string; issued_on: string | null; expiry_date: string | null;
   note: string | null; document_name: string | null; document_path: string | null; archived_at: string | null;
+  alert_days?: number[] | null;
 };
-type Form = { id?: string; doc_type: CompanyDocType; title: string; issued_on: string; expiry_date: string; note: string };
+type Form = {
+  id?: string; doc_type: CompanyDocType; title: string; issued_on: string; expiry_date: string; note: string;
+  expiry_mode: "date" | "duration"; duration_amount: string; duration_unit: DurationUnit;
+  alert_mode: "standard" | "custom"; alert_text: string;
+};
 
 const MAX_BYTES = VEHICLE_DOCUMENT_MAX_MB * 1024 * 1024;
 const todayIso = () => {
@@ -21,7 +27,25 @@ const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const fmtDate = (iso: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("it-IT") : "—");
-const emptyForm = (): Form => ({ doc_type: "durc", title: COMPANY_DOC_LABEL.durc, issued_on: "", expiry_date: "", note: "" });
+const durationDefaults = (type: CompanyDocType) => {
+  const d = DEFAULT_DURATION[type] ?? { amount: 1, unit: "years" as DurationUnit };
+  return { duration_amount: String(d.amount), duration_unit: d.unit };
+};
+const emptyForm = (): Form => ({
+  doc_type: "durc", title: COMPANY_DOC_LABEL.durc, issued_on: "", expiry_date: "", note: "",
+  expiry_mode: "duration", ...durationDefaults("durc"), alert_mode: "standard", alert_text: "30, 15, 0",
+});
+const formFromDoc = (d: Doc): Form => ({
+  id: d.id, doc_type: d.doc_type, title: d.title, issued_on: d.issued_on ?? "", expiry_date: d.expiry_date ?? "", note: d.note ?? "",
+  expiry_mode: "date", ...durationDefaults(d.doc_type),
+  alert_mode: d.alert_days && d.alert_days.length ? "custom" : "standard",
+  alert_text: d.alert_days && d.alert_days.length ? d.alert_days.join(", ") : "30, 15, 0",
+});
+/** Scadenza effettiva del form: scritta a mano o calcolata da rilascio + durata. */
+function formExpiry(form: Form): string {
+  if (form.expiry_mode === "date") return form.expiry_date;
+  return addDuration(form.issued_on, Number(form.duration_amount), form.duration_unit) ?? "";
+}
 
 const STATUS_STYLE: Record<CompanyDocStatus, { label: string; cls: string }> = {
   expired: { label: "Scaduto", cls: "bg-red-100 text-red-800" },
@@ -80,7 +104,22 @@ export default function CompanyDocumentsPage() {
   async function save() {
     if (!form) return;
     setBusy(true);
-    const payload = { ...form, issued_on: form.issued_on || null, expiry_date: form.expiry_date || null, note: form.note || null };
+    const alertDays = form.alert_mode === "custom" ? parseAlertDaysInput(form.alert_text) : null;
+    if (form.alert_mode === "custom" && !alertDays) {
+      setBusy(false);
+      setMessage({ text: "Giorni di avviso non validi: scrivi numeri da 0 a 365 separati da virgola (massimo 6).", ok: false });
+      return;
+    }
+    if (form.expiry_mode === "duration" && !formExpiry(form)) {
+      setBusy(false);
+      setMessage({ text: "Per calcolare la scadenza servono la data di rilascio e una durata valida.", ok: false });
+      return;
+    }
+    const expiry = formExpiry(form);
+    const payload = {
+      id: form.id, doc_type: form.doc_type, title: form.title, issued_on: form.issued_on || null,
+      expiry_date: expiry || null, note: form.note || null, alert_days: alertDays,
+    };
     const result = await call(form.id ? "update" : "create", payload);
     let ok = result.ok;
     const id = form.id ?? String(result.json.id ?? "");
@@ -133,7 +172,7 @@ export default function CompanyDocumentsPage() {
     <section className="page-section">
       <PageHeader
         title="Documenti aziendali"
-        subtitle="DURC, REN, visura camerale e altri documenti con scadenza. Avviso email 20 giorni prima, 7 giorni prima e il giorno della scadenza."
+        subtitle="DURC, REN, visura camerale e altri documenti con scadenza. Avvisi email standard (20 e 7 giorni prima, giorno stesso) o personalizzati per documento."
         breadcrumbs={[{ label: "Impostazioni", href: "/settings/tenant" }, { label: "Documenti aziendali" }]}
         actions={<button type="button" className={`${btn} bg-blue-600 text-white hover:bg-blue-700`} onClick={() => { setForm(emptyForm()); setFile(null); }}>+ Nuovo documento</button>}
       />
@@ -154,7 +193,10 @@ export default function CompanyDocumentsPage() {
             <label className={label}>Tipo *
               <select className={input} value={form.doc_type} onChange={(e) => {
                 const type = e.target.value as CompanyDocType;
-                setForm((f) => (f ? { ...f, doc_type: type, title: !f.title || f.title === COMPANY_DOC_LABEL[f.doc_type] ? COMPANY_DOC_LABEL[type] : f.title } : f));
+                setForm((f) => (f ? {
+                  ...f, doc_type: type, ...(f.id ? {} : durationDefaults(type)),
+                  title: !f.title || f.title === COMPANY_DOC_LABEL[f.doc_type] ? COMPANY_DOC_LABEL[type] : f.title,
+                } : f));
               }}>
                 {COMPANY_DOC_TYPES.map((t) => <option key={t} value={t}>{COMPANY_DOC_LABEL[t]}</option>)}
               </select>
@@ -165,17 +207,64 @@ export default function CompanyDocumentsPage() {
             <label className={label}>Rilasciato il
               <DateInput className={input} value={form.issued_on} onChange={(iso) => setForm((f) => (f ? { ...f, issued_on: iso } : f))} />
             </label>
-            <label className={label}>Scadenza
-              <DateInput className={input} value={form.expiry_date} onChange={(iso) => setForm((f) => (f ? { ...f, expiry_date: iso } : f))} />
-            </label>
+            <div className={label}>Scadenza
+              <div className="mt-1 inline-flex rounded-lg border border-slate-200 p-0.5">
+                {(["date", "duration"] as const).map((mode) => (
+                  <button key={mode} type="button"
+                    onClick={() => setForm((f) => (f ? { ...f, expiry_mode: mode, expiry_date: mode === "date" && !f.expiry_date ? formExpiry(f) : f.expiry_date } : f))}
+                    className={`rounded-md px-2.5 py-1 text-xs font-semibold ${form.expiry_mode === mode ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+                    {mode === "date" ? "Data" : "Durata"}
+                  </button>
+                ))}
+              </div>
+              {form.expiry_mode === "date" ? (
+                <DateInput className={input} value={form.expiry_date} onChange={(iso) => setForm((f) => (f ? { ...f, expiry_date: iso } : f))} />
+              ) : (
+                <>
+                  <div className="mt-1 flex gap-2">
+                    <input className="input-saas w-20" type="number" min="1" max="3650" step="1" value={form.duration_amount}
+                      onChange={(e) => setForm((f) => (f ? { ...f, duration_amount: e.target.value } : f))} />
+                    <select className="input-saas flex-1" value={form.duration_unit}
+                      onChange={(e) => setForm((f) => (f ? { ...f, duration_unit: e.target.value as DurationUnit } : f))}>
+                      {(Object.keys(DURATION_UNIT_LABEL) as DurationUnit[]).map((u) => <option key={u} value={u}>{DURATION_UNIT_LABEL[u]}</option>)}
+                    </select>
+                  </div>
+                  <p className="mt-1 font-normal text-slate-600">
+                    {formExpiry(form) ? <>Scade il <strong>{fmtDate(formExpiry(form))}</strong></> : "Inserisci la data di rilascio"}
+                  </p>
+                </>
+              )}
+            </div>
             <label className={label}>File (PDF o foto)
               <input className={input} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
+            <div className={`${label} sm:col-span-3`}>Avvisi email
+              <div className="mt-1 flex flex-wrap items-center gap-3 font-normal text-slate-700">
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" checked={form.alert_mode === "standard"} onChange={() => setForm((f) => (f ? { ...f, alert_mode: "standard" } : f))} />
+                  Standard (20 giorni, 7 giorni e il giorno della scadenza)
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" checked={form.alert_mode === "custom"} onChange={() => setForm((f) => (f ? { ...f, alert_mode: "custom" } : f))} />
+                  Personalizzati:
+                </label>
+                {form.alert_mode === "custom" ? (
+                  <span className="flex items-center gap-2">
+                    <input className="input-saas w-40" value={form.alert_text} placeholder="es. 60, 30, 0"
+                      onChange={(e) => setForm((f) => (f ? { ...f, alert_text: e.target.value } : f))} />
+                    <span className="text-xs text-slate-500">giorni prima (0 = giorno stesso), massimo 6</span>
+                  </span>
+                ) : null}
+              </div>
+              {form.alert_mode === "custom" && form.alert_text.trim() && !parseAlertDaysInput(form.alert_text) ? (
+                <p className="mt-1 font-normal text-red-700">Scrivi numeri da 0 a 365 separati da virgola.</p>
+              ) : null}
+            </div>
             <label className={`${label} sm:col-span-3`}>Nota
               <input className={input} value={form.note} maxLength={500} onChange={(e) => setForm((f) => (f ? { ...f, note: e.target.value } : f))} />
             </label>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Senza scadenza non partono avvisi. Al rinnovo aggiorna la scadenza e carica il nuovo file: gli avvisi ripartono da soli.</p>
+          <p className="mt-2 text-xs text-slate-500">Senza scadenza non partono avvisi. Al rinnovo aggiorna rilascio e scadenza e carica il nuovo file: gli avvisi ripartono da soli.</p>
           <div className="mt-3 flex gap-2">
             <button type="button" disabled={busy || !form.title.trim()} onClick={() => void save()} className={`${btn} bg-blue-600 text-white hover:bg-blue-700`}>Salva</button>
             <button type="button" disabled={busy} onClick={() => { setForm(null); setFile(null); }} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>Annulla</button>
@@ -211,6 +300,7 @@ export default function CompanyDocumentsPage() {
                       <td className="px-2 py-2 whitespace-nowrap">
                         {fmtDate(d.expiry_date)}
                         {left !== null ? <p className="text-xs text-slate-500">{left > 0 ? `tra ${left} gg` : left === 0 ? "oggi" : `da ${-left} gg`}</p> : null}
+                        {d.expiry_date ? <p className="text-[11px] text-slate-400" title="Avvisi email">🔔 {describeAlertDays(d.alert_days)}</p> : null}
                       </td>
                       <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[status].cls}`}>{STATUS_STYLE[status].label}</span></td>
                       <td className="px-2 py-2">
@@ -225,7 +315,7 @@ export default function CompanyDocumentsPage() {
                       <td className="px-2 py-2">
                         <div className="flex flex-wrap justify-end gap-1">
                           <button type="button" disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}
-                            onClick={() => { setForm({ id: d.id, doc_type: d.doc_type, title: d.title, issued_on: d.issued_on ?? "", expiry_date: d.expiry_date ?? "", note: d.note ?? "" }); setFile(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</button>
+                            onClick={() => { setForm(formFromDoc(d)); setFile(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</button>
                           <button type="button" disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`} onClick={() => void act("archive", d, !d.archived_at)}>{d.archived_at ? "Ripristina" : "Archivia"}</button>
                           <button type="button" disabled={busy} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`} onClick={() => void act("delete", d)}>Elimina</button>
                         </div>

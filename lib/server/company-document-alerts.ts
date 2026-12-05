@@ -48,11 +48,14 @@ export async function runCompanyDocumentAlerts(
   admin: SupabaseClient, today: string, dryRun: boolean, recipients: string[],
 ): Promise<CompanyAlertsResult> {
   const empty: CompanyAlertsResult = { ok: true, alerts: 0, sent: 0, failures: [], preview: [] };
-  const [docsRes, sentRes] = await Promise.all([
-    admin.from("company_documents").select("id, tenant_id, doc_type, title, expiry_date")
-      .is("archived_at", null).not("expiry_date", "is", null),
+  const loadDocs = (fields: string) => admin.from("company_documents").select(fields)
+    .is("archived_at", null).not("expiry_date", "is", null);
+  let [docsRes, sentRes] = await Promise.all([
+    loadDocs("id, tenant_id, doc_type, title, expiry_date, alert_days"),
     admin.from("company_document_alerts_sent").select("document_id, due_date, stage"),
   ]);
+  // Migrazione 0315 non ancora applicata: avvisi standard per tutti.
+  if (docsRes.error?.code === "42703") docsRes = await loadDocs("id, tenant_id, doc_type, title, expiry_date");
   const error = docsRes.error ?? sentRes.error;
   if (error) {
     // Tabella non ancora creata: si salta senza errore.
@@ -60,8 +63,8 @@ export async function runCompanyDocumentAlerts(
     return { ...empty, ok: false, failures: [error.message] };
   }
 
-  const docs: CompanyDocCandidate[] = ((docsRes.data ?? []) as Array<{ id: string; tenant_id: string; doc_type: CompanyDocType; title: string; expiry_date: string | null }>)
-    .map((row) => ({ id: row.id, tenantId: row.tenant_id, docType: row.doc_type, title: row.title, expiryDate: row.expiry_date }));
+  const docs: CompanyDocCandidate[] = ((docsRes.data ?? []) as unknown as Array<{ id: string; tenant_id: string; doc_type: CompanyDocType; title: string; expiry_date: string | null; alert_days?: number[] | null }>)
+    .map((row) => ({ id: row.id, tenantId: row.tenant_id, docType: row.doc_type, title: row.title, expiryDate: row.expiry_date, alertDays: row.alert_days ?? null }));
   const already = new Set(((sentRes.data ?? []) as Array<{ document_id: string; due_date: string; stage: string }>)
     .map((row) => companyAlertKey(row.document_id, row.due_date, row.stage)));
   const batch = planCompanyDocumentAlerts(docs, today, already).slice(0, MAX_PER_RUN);

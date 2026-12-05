@@ -19,7 +19,13 @@ export const COMPANY_DOC_LABEL: Record<CompanyDocType, string> = {
   altro: "Altro documento",
 };
 
-export type CompanyAlertStage = "d20" | "d7" | "d0";
+/** Fase dell'avviso: "d" + giorni prima della scadenza (es. "d20", "d0"). */
+export type CompanyAlertStage = `d${number}`;
+
+/** Avvisi standard: 20 giorni prima, 7 giorni prima e il giorno stesso. */
+export const DEFAULT_ALERT_DAYS = [20, 7, 0] as const;
+export const MAX_ALERT_DAYS = 365;
+export const MAX_ALERT_COUNT = 6;
 
 /** Dopo la scadenza l'ultimo avviso parte ancora per qualche giorno (cron saltato). */
 const LATE_DAYS = 7;
@@ -30,13 +36,40 @@ export function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((to - from) / 86_400_000);
 }
 
-/** Fase dovuta oggi, o null se non è il momento di avvisare. */
-export function companyAlertStage(daysLeft: number): CompanyAlertStage | null {
+/** Giorni di avviso validi, unici, dal più lontano al giorno stesso. */
+export function normalizeAlertDays(days: readonly number[] | null | undefined): number[] {
+  const source = days && days.length > 0 ? days : DEFAULT_ALERT_DAYS;
+  const clean = [...new Set(source.map((d) => Math.trunc(Number(d))).filter((d) => Number.isFinite(d) && d >= 0 && d <= MAX_ALERT_DAYS))];
+  const sorted = clean.sort((a, b) => b - a).slice(0, MAX_ALERT_COUNT);
+  return sorted.length > 0 ? sorted : [...DEFAULT_ALERT_DAYS];
+}
+
+/** Legge "60, 30, 10" scritto dall'utente; null se non valido. */
+export function parseAlertDaysInput(text: string): number[] | null {
+  const parts = text.split(/[\s,;]+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0 || parts.length > MAX_ALERT_COUNT) return null;
+  const values = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
+  if (values.some((v) => !Number.isFinite(v) || v > MAX_ALERT_DAYS)) return null;
+  return [...new Set(values)].sort((a, b) => b - a);
+}
+
+export function describeAlertDays(days: readonly number[] | null | undefined): string {
+  return normalizeAlertDays(days).map((d) => (d === 0 ? "giorno stesso" : `${d} gg`)).join(", ");
+}
+
+/**
+ * Fase dovuta oggi: la soglia più vicina già raggiunta. Con soglie [20,7,0]:
+ * a 12 giorni "d20", a 5 giorni "d7", a 0 o dopo (fino a 7 giorni) "d0".
+ * Se manca la soglia 0, dopo l'ultima soglia non parte altro.
+ */
+export function companyAlertStage(daysLeft: number, alertDays?: readonly number[] | null): CompanyAlertStage | null {
+  const thresholds = normalizeAlertDays(alertDays);
   if (daysLeft < -LATE_DAYS) return null;
-  if (daysLeft <= 0) return "d0";
-  if (daysLeft <= 7) return "d7";
-  if (daysLeft <= 20) return "d20";
-  return null;
+  const smallest = thresholds[thresholds.length - 1];
+  if (daysLeft < 0) return smallest === 0 ? "d0" : null;
+  const reached = thresholds.filter((t) => daysLeft <= t);
+  if (reached.length === 0) return null;
+  return `d${reached[reached.length - 1]}`;
 }
 
 export type CompanyDocCandidate = {
@@ -45,6 +78,7 @@ export type CompanyDocCandidate = {
   docType: CompanyDocType;
   title: string;
   expiryDate: string | null;
+  alertDays?: number[] | null;
 };
 
 export type PlannedCompanyAlert = CompanyDocCandidate & {
@@ -70,7 +104,7 @@ export function planCompanyDocumentAlerts(
   for (const doc of docs) {
     if (!doc.expiryDate) continue;
     const daysLeft = daysBetween(today, doc.expiryDate);
-    const stage = companyAlertStage(daysLeft);
+    const stage = companyAlertStage(daysLeft, doc.alertDays);
     if (!stage) continue;
     if (alreadySent.has(companyAlertKey(doc.id, doc.expiryDate, stage))) continue;
     planned.push({ ...doc, expiryDate: doc.expiryDate, stage, daysLeft });
@@ -94,4 +128,34 @@ export function companyDocStatus(expiryDate: string | null, today: string): Comp
   if (left <= 7) return "critical";
   if (left <= 20) return "warning";
   return "ok";
+}
+
+export type DurationUnit = "days" | "months" | "years";
+export const DURATION_UNIT_LABEL: Record<DurationUnit, string> = { days: "giorni", months: "mesi", years: "anni" };
+
+/** Durata tipica proposta quando si sceglie "Durata" (modificabile). */
+export const DEFAULT_DURATION: Partial<Record<CompanyDocType, { amount: number; unit: DurationUnit }>> = {
+  durc: { amount: 120, unit: "days" },
+  visura: { amount: 6, unit: "months" },
+  assicurazione: { amount: 1, unit: "years" },
+  antimafia: { amount: 1, unit: "years" },
+};
+
+/**
+ * Scadenza = rilascio + durata. Mesi e anni rispettano la fine del mese
+ * (31/01 + 1 mese = 28 o 29/02), come si fa per i documenti.
+ */
+export function addDuration(issuedIso: string, amount: number, unit: DurationUnit): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(issuedIso) || !Number.isInteger(amount) || amount <= 0 || amount > 3650) return null;
+  const [y, m, d] = issuedIso.split("-").map(Number);
+  if (unit === "days") {
+    const date = new Date(Date.UTC(y, m - 1, d + amount));
+    return date.toISOString().slice(0, 10);
+  }
+  const months = unit === "years" ? amount * 12 : amount;
+  const targetMonthIndex = m - 1 + months;
+  const ty = y + Math.floor(targetMonthIndex / 12);
+  const tm = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(ty, tm, Math.min(d, lastDay))).toISOString().slice(0, 10);
 }
