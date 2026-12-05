@@ -14,6 +14,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { auditLog } from "@/lib/server/ops-audit";
+import { utaNetFromGross } from "@/lib/fuel-cost";
 
 export const runtime = "nodejs";
 
@@ -582,10 +583,7 @@ export async function POST(
     if (!validFuelTypes.has(fuelType)) return fail("Tipo carburante non valido.");
     if (liters !== null && (!Number.isFinite(liters) || liters <= 0 || liters > 600)) return fail("Litri non validi.");
     if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 5000)) return fail("Costo non valido.");
-    if (!isFuelPaymentMethod(supplier)) return fail("Indica come hai pagato: contanti / carta di credito.");
-    // Dal QR l'autista registra solo i pagamenti di tasca propria; i rifornimenti
-    // con carte aziendali (ENI, UTA, Q8) li inserisce l'ufficio.
-    if (supplier !== "CONTANTI") return fail("Dal QR si registrano solo rifornimenti pagati con contanti o carta di credito. Per le carte aziendali avvisa l'ufficio.");
+    if (!isFuelPaymentMethod(supplier)) return fail("Indica come hai pagato: carta ENI, UTA, Q8 o pagato di tasca tua (contanti / carta di credito).");
     if (supplier === "CONTANTI" && (cost === null || cost <= 0)) return fail("Pagato con contanti o carta di credito: inserisci l'importo pagato.");
     if (kmAtFuel !== null && (!Number.isInteger(kmAtFuel) || kmAtFuel < 0)) return fail("Km al rifornimento non validi.");
     if (!station || station.length < 2) return fail("Indica la località del distributore (es. Forio).");
@@ -601,8 +599,8 @@ export async function POST(
       tenant_id:  veh?.tenant_id,
       fuel_date:  new Date().toISOString().slice(0, 10),
       liters,
-      cost,
-      gross_cost: null,
+      cost: supplier === "UTA" && cost !== null ? utaNetFromGross(cost) : cost,
+      gross_cost: supplier === "UTA" ? cost : null,
       invoice_supplier: supplier,
       km_at_fuel: kmAtFuel,
       fuel_type:  fuelType,
