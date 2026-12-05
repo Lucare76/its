@@ -2473,6 +2473,9 @@ export type Database = {
           document_path: string | null
           document_uploaded_at: string | null
           expiry_date: string | null
+          held_from: string | null
+          held_to: string | null
+          holder_name: string | null
           id: string
           issued_on: string | null
           note: string | null
@@ -2491,6 +2494,9 @@ export type Database = {
           document_path?: string | null
           document_uploaded_at?: string | null
           expiry_date?: string | null
+          held_from?: string | null
+          held_to?: string | null
+          holder_name?: string | null
           id?: string
           issued_on?: string | null
           note?: string | null
@@ -2508,6 +2514,9 @@ export type Database = {
           document_path?: string | null
           document_uploaded_at?: string | null
           expiry_date?: string | null
+          held_from?: string | null
+          held_to?: string | null
+          holder_name?: string | null
           id?: string
           issued_on?: string | null
           note?: string | null

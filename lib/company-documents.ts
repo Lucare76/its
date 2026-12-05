@@ -4,7 +4,8 @@
  */
 
 export const COMPANY_DOC_TYPES = [
-  "durc", "ren", "visura", "licenza", "albo_autotrasporto", "assicurazione", "antimafia", "altro",
+  "durc", "ren", "visura", "licenza", "albo_autotrasporto", "assicurazione", "antimafia",
+  "carta_credito", "carta_carburante", "contratto", "altro",
 ] as const;
 export type CompanyDocType = (typeof COMPANY_DOC_TYPES)[number];
 
@@ -16,10 +17,16 @@ export const COMPANY_DOC_LABEL: Record<CompanyDocType, string> = {
   albo_autotrasporto: "Iscrizione Albo Autotrasporto",
   assicurazione: "Polizza aziendale",
   antimafia: "Certificazione antimafia",
+  carta_credito: "Carta di credito",
+  carta_carburante: "Carta carburante",
+  contratto: "Contratto",
   altro: "Altro documento",
 };
 
 /** Fase dell'avviso: "d" + giorni prima della scadenza (es. "d20", "d0"). */
+/** Tipi per cui si registra chi ha in possesso il documento e in quale periodo. */
+export const HOLDER_DOC_TYPES: ReadonlySet<CompanyDocType> = new Set(["carta_credito", "carta_carburante"]);
+
 export type CompanyAlertStage = `d${number}`;
 
 /** Avvisi standard: 20 giorni prima, 7 giorni prima e il giorno stesso. */
