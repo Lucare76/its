@@ -14,7 +14,7 @@ import { MAINTENANCE_INVOICE_BUCKET, MAINTENANCE_INVOICE_MAX_BYTES, isAllowedInv
 export const runtime = "nodejs";
 
 const ROLES = ["admin", "operator", "supervisor"];
-const FIELDS = "id, doc_type, title, issued_on, expiry_date, note, document_name, document_path, document_uploaded_at, archived_at, created_at, updated_at";
+const FIELDS = "id, doc_type, title, issued_on, expiry_date, alert_days, note, document_name, document_path, document_uploaded_at, archived_at, created_at, updated_at";
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)));
 const optionalDate = isoDate.nullable().optional().transform((v) => v || null);
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => v || null);
@@ -25,6 +25,9 @@ const docFields = {
   issued_on: optionalDate,
   expiry_date: optionalDate,
   note: optionalText(500),
+  // null = avvisi standard (20, 7, giorno stesso)
+  alert_days: z.array(z.number().int().min(0).max(365)).min(1).max(6).nullable().optional()
+    .transform((v) => (v && v.length ? [...new Set(v)].sort((a, b) => b - a) : null)),
 };
 
 const schemas = {
@@ -86,7 +89,7 @@ export async function POST(request: NextRequest) {
     if (!datesOk(data.issued_on, data.expiry_date)) return NextResponse.json({ error: "La scadenza è prima del rilascio." }, { status: 400 });
     const { data: row, error } = await db.from("company_documents").insert({
       tenant_id: tenantId, doc_type: data.doc_type, title: data.title, issued_on: data.issued_on,
-      expiry_date: data.expiry_date, note: data.note, created_by: auth.user.id,
+      expiry_date: data.expiry_date, alert_days: data.alert_days, note: data.note, created_by: auth.user.id,
     }).select("id").maybeSingle();
     if (error || !row) return NextResponse.json({ error: error?.message ?? "Documento non salvato." }, { status: 500 });
     return NextResponse.json({ ok: true, id: row.id });
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest) {
     if (!datesOk(data.issued_on, data.expiry_date)) return NextResponse.json({ error: "La scadenza è prima del rilascio." }, { status: 400 });
     const { error } = await db.from("company_documents").update({
       doc_type: data.doc_type, title: data.title, issued_on: data.issued_on, expiry_date: data.expiry_date,
-      note: data.note, updated_at: new Date().toISOString(),
+      alert_days: data.alert_days, note: data.note, updated_at: new Date().toISOString(),
     }).eq("tenant_id", tenantId).eq("id", doc.id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
