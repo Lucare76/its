@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DateInput } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 
 type Vehicle = { id: string; label: string; plate: string | null; consumption_min_l_per_100km: number | null; consumption_max_l_per_100km: number | null };
@@ -28,6 +29,12 @@ export default function ConsumptionPage() {
   const [selectedId, setSelectedId] = useState("");
   const [selected, setSelected] = useState<Vehicle | null>(null);
   const [estimates, setEstimates] = useState<Estimate[]>([]);
+  // Periodo mostrato in tabella (vuoto = tutto).
+  const [dateFrom, setDateFrom] = useState(""); const [dateTo, setDateTo] = useState("");
+  const shownEstimates = useMemo(() => estimates.filter((row) => {
+    const day = row.fuel_date.slice(0, 10);
+    return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
+  }), [estimates, dateFrom, dateTo]);
   // Rifornimenti selezionati: uno mostra il dettaglio, più di uno la media.
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setCheckedIds((current) => {
@@ -35,7 +42,7 @@ export default function ConsumptionPage() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const checked = useMemo(() => estimates.filter((row) => checkedIds.has(row.id)), [estimates, checkedIds]);
+  const checked = useMemo(() => shownEstimates.filter((row) => checkedIds.has(row.id)), [shownEstimates, checkedIds]);
   const selectedFuel = checked.length === 1 ? checked[0] : null;
   const totals = useMemo(() => {
     const usable = checked.filter((row) => row.calculation_available && row.distance_km > 0);
@@ -48,7 +55,6 @@ export default function ConsumptionPage() {
       litersPer100: km > 0 && liters > 0 ? (liters / km) * 100 : null,
     };
   }, [checked]);
-  const [min, setMin] = useState(""); const [max, setMax] = useState("");
   const [message, setMessage] = useState("");
   const fetchData = useCallback(async (id?: string) => {
     const token = await getToken(); if (!token) return;
@@ -59,23 +65,13 @@ export default function ConsumptionPage() {
     if (!id) setVehicles(data.vehicles);
     else {
       setSelected(data.vehicle); setEstimates(data.estimates); setCheckedIds(new Set());
-      setMin(String(data.vehicle.consumption_min_l_per_100km ?? "")); setMax(String(data.vehicle.consumption_max_l_per_100km ?? ""));
     }
   }, []);
   useEffect(() => { void Promise.resolve().then(() => fetchData()); }, [fetchData]);
   useEffect(() => { if (selectedId) void Promise.resolve().then(() => fetchData(selectedId)); }, [fetchData, selectedId]);
-  async function save() {
-    const token = await getToken(); if (!token) return;
-    const response = await fetch("/api/ops/vehicle-consumption", { method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({ vehicle_id: selectedId, min: min ? Number(min.replace(",", ".")) : null,
-        max: max ? Number(max.replace(",", ".")) : null }) });
-    const data = await response.json(); setMessage(response.ok ? "Intervallo aggiornato." : data.error ?? "Salvataggio fallito.");
-    if (response.ok) void fetchData(selectedId);
-  }
   return <main className="mx-auto max-w-6xl space-y-5 p-5">
     <a href="/fleet-ops/fuel" className="text-sm text-blue-700 underline">← Rifornimenti</a>
-    <h1 className="text-2xl font-bold">Intervalli di consumo per mezzo</h1>
+    <h1 className="text-2xl font-bold">Consumi per mezzo</h1>
     <p className="text-sm text-slate-600">Sono inclusi anche i rifornimenti con carta UTA in attesa di approvazione. Quelli con chilometraggio incoerente restano visibili e vengono segnalati.</p>
     <select className="input-saas w-full max-w-3xl" value={selectedId} onChange={e => setSelectedId(e.target.value)}><option value="">Seleziona mezzo</option>
       {vehicles.map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.label} {vehicle.plate}</option>)}
@@ -83,18 +79,20 @@ export default function ConsumptionPage() {
     {selected && <section className="rounded-xl border bg-white p-4 space-y-3">
       <h2 className="font-semibold">{selected.label} · {selected.plate}</h2>
       <div className="flex flex-wrap items-end gap-3">
-        <label>Minimo L/100 km<input type="number" step="0.01" min="0" className="input-saas block" value={min} onChange={e => setMin(e.target.value)} /></label>
-        <label>Massimo L/100 km<input type="number" step="0.01" min="0" className="input-saas block" value={max} onChange={e => setMax(e.target.value)} /></label>
-        <button className="btn-primary" onClick={() => void save()}>Salva intervallo</button>
+        <label className="text-sm">Dal<DateInput className="input-saas block" value={dateFrom} onChange={(iso) => { setDateFrom(iso); setCheckedIds(new Set()); }} /></label>
+        <label className="text-sm">Al<DateInput className="input-saas block" value={dateTo} onChange={(iso) => { setDateTo(iso); setCheckedIds(new Set()); }} /></label>
+        {(dateFrom || dateTo) && <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+          onClick={() => { setDateFrom(""); setDateTo(""); setCheckedIds(new Set()); }}>Tutto il periodo</button>}
+        <span className="pb-2 text-sm text-slate-500">{shownEstimates.length} di {estimates.length} rifornimenti</span>
       </div>
     </section>}
     {message && <p role="status" className="text-sm text-amber-800">{message}</p>}
     {selected && <section className="rounded-xl border bg-white p-4">
       <h2 className="font-semibold">Stime dai rifornimenti</h2>
       <p className="mt-1 text-sm text-slate-600">Clicca una riga per vederne il dettaglio; selezionane più di una per il consumo medio del tratto. I valori anomali sono evidenziati e spiegati.</p>
-      {estimates.length > 0 && <>
+      {shownEstimates.length > 0 && <>
         <div className="mt-3 space-y-2 md:hidden">
-          {estimates.map(row => <button key={row.id} type="button" onClick={() => toggle(row.id)} aria-pressed={checkedIds.has(row.id)}
+          {shownEstimates.map(row => <button key={row.id} type="button" onClick={() => toggle(row.id)} aria-pressed={checkedIds.has(row.id)}
             className={`w-full rounded-lg p-3 text-left ${checkedIds.has(row.id) ? "border-2 border-blue-500 " : "border "}${row.anomaly ? "border-rose-200 bg-rose-50 text-rose-900" : checkedIds.has(row.id) ? "bg-blue-50" : "border-slate-200 bg-white"}`}>
             <div className="flex items-start justify-between gap-3">
               <span className="flex items-center gap-2 font-semibold"><span aria-hidden="true" className={`inline-flex h-4 w-4 items-center justify-center rounded border text-[10px] ${checkedIds.has(row.id) ? "border-blue-600 bg-blue-600 text-white" : "border-slate-400 bg-white"}`}>{checkedIds.has(row.id) ? "✓" : ""}</span>{formatDate(row.fuel_date)}</span>
@@ -121,8 +119,8 @@ export default function ConsumptionPage() {
             <thead className="border-b text-slate-600"><tr>
               <th className="w-8 pb-2 pr-2 font-medium">
                 <input type="checkbox" aria-label="Seleziona tutti" className="h-4 w-4"
-                  checked={estimates.length > 0 && checkedIds.size === estimates.length}
-                  onChange={(e) => setCheckedIds(e.target.checked ? new Set(estimates.map((row) => row.id)) : new Set())} />
+                  checked={shownEstimates.length > 0 && checked.length === shownEstimates.length}
+                  onChange={(e) => setCheckedIds(e.target.checked ? new Set(shownEstimates.map((row) => row.id)) : new Set())} />
               </th>
               <th className="pb-2 pr-3 font-medium">Data</th><th className="pb-2 pr-3 font-medium">Km da / a</th>
               <th className="pb-2 pr-3 font-medium">Percorso</th><th className="pb-2 pr-3 font-medium">Litri</th>
@@ -130,7 +128,7 @@ export default function ConsumptionPage() {
               <th className="pb-2 pr-3 font-medium">€/L</th><th className="pb-2 pr-3 font-medium">Pagamento</th>
               <th className="pb-2 pr-3 font-medium">Autista</th><th className="pb-2 font-medium">Stato</th>
             </tr></thead>
-            <tbody>{estimates.map(row => <tr key={row.id} onClick={() => toggle(row.id)}
+            <tbody>{shownEstimates.map(row => <tr key={row.id} onClick={() => toggle(row.id)}
               className={`cursor-pointer border-b ${row.anomaly ? "bg-rose-50 text-rose-900" : checkedIds.has(row.id) ? "bg-blue-50" : "hover:bg-slate-50"}${checkedIds.has(row.id) ? " ring-2 ring-inset ring-blue-500" : ""}`}>
               <td className="py-3 pr-2"><input type="checkbox" aria-label={"Seleziona " + formatDate(row.fuel_date)} className="h-4 w-4" checked={checkedIds.has(row.id)}
                 onClick={(e) => e.stopPropagation()} onChange={() => toggle(row.id)} /></td>
@@ -185,6 +183,7 @@ export default function ConsumptionPage() {
         </div>}
         {selectedFuel.approval_status === "pending" && <p className="mt-2 text-sm text-amber-800">Questo rifornimento è incluso nel calcolo ma deve ancora essere approvato nella sezione Rifornimenti.</p>}
       </aside>}
+      {estimates.length > 0 && !shownEstimates.length && <p className="mt-2 text-sm text-slate-500">Nessun rifornimento nel periodo scelto.</p>}
       {!estimates.length && <p className="mt-2 text-sm text-slate-500">Servono almeno due rifornimenti con km e litri; sono esclusi solo quelli respinti.</p>}
     </section>}
   </main>;
