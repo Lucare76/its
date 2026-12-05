@@ -5,7 +5,7 @@ import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken, supabase } from "@/lib/supabase/client";
 import { VEHICLE_DOCUMENT_MAX_MB } from "@/lib/vehicle-document-limits";
 import {
-  COMPANY_DOC_LABEL, COMPANY_DOC_TYPES, DEFAULT_DURATION, DURATION_UNIT_LABEL, addDuration, companyDocStatus,
+  COMPANY_DOC_LABEL, COMPANY_DOC_TYPES, DEFAULT_DURATION, HOLDER_DOC_TYPES, DURATION_UNIT_LABEL, addDuration, companyDocStatus,
   daysBetween, describeAlertDays, parseAlertDaysInput,
   type CompanyDocStatus, type CompanyDocType, type DurationUnit,
 } from "@/lib/company-documents";
@@ -14,11 +14,13 @@ type Doc = {
   id: string; doc_type: CompanyDocType; title: string; issued_on: string | null; expiry_date: string | null;
   note: string | null; document_name: string | null; document_path: string | null; archived_at: string | null;
   alert_days?: number[] | null;
+  holder_name?: string | null; held_from?: string | null; held_to?: string | null;
 };
 type Form = {
   id?: string; doc_type: CompanyDocType; title: string; issued_on: string; expiry_date: string; note: string;
   expiry_mode: "date" | "duration"; duration_amount: string; duration_unit: DurationUnit;
   alert_mode: "standard" | "custom"; alert_text: string;
+  holder_name: string; held_from: string; held_to: string;
 };
 
 const MAX_BYTES = VEHICLE_DOCUMENT_MAX_MB * 1024 * 1024;
@@ -34,12 +36,14 @@ const durationDefaults = (type: CompanyDocType) => {
 const emptyForm = (): Form => ({
   doc_type: "durc", title: COMPANY_DOC_LABEL.durc, issued_on: "", expiry_date: "", note: "",
   expiry_mode: "duration", ...durationDefaults("durc"), alert_mode: "standard", alert_text: "30, 15, 0",
+  holder_name: "", held_from: "", held_to: "",
 });
 const formFromDoc = (d: Doc): Form => ({
   id: d.id, doc_type: d.doc_type, title: d.title, issued_on: d.issued_on ?? "", expiry_date: d.expiry_date ?? "", note: d.note ?? "",
   expiry_mode: "date", ...durationDefaults(d.doc_type),
   alert_mode: d.alert_days && d.alert_days.length ? "custom" : "standard",
   alert_text: d.alert_days && d.alert_days.length ? d.alert_days.join(", ") : "30, 15, 0",
+  holder_name: d.holder_name ?? "", held_from: d.held_from ?? "", held_to: d.held_to ?? "",
 });
 /** Scadenza effettiva del form: scritta a mano o calcolata da rilascio + durata. */
 function formExpiry(form: Form): string {
@@ -119,6 +123,7 @@ export default function CompanyDocumentsPage() {
     const payload = {
       id: form.id, doc_type: form.doc_type, title: form.title, issued_on: form.issued_on || null,
       expiry_date: expiry || null, note: form.note || null, alert_days: alertDays,
+      holder_name: form.holder_name.trim() || null, held_from: form.held_from || null, held_to: form.held_to || null,
     };
     const result = await call(form.id ? "update" : "create", payload);
     let ok = result.ok;
@@ -172,7 +177,7 @@ export default function CompanyDocumentsPage() {
     <section className="page-section">
       <PageHeader
         title="Documenti aziendali"
-        subtitle="DURC, REN, visura camerale e altri documenti con scadenza. Avvisi email standard (20 e 7 giorni prima, giorno stesso) o personalizzati per documento."
+        subtitle="DURC, REN, visura, contratti, carte di credito e carburante. Avvisi email standard (20 e 7 giorni prima, giorno stesso) o personalizzati per documento."
         breadcrumbs={[{ label: "Impostazioni", href: "/settings/tenant" }, { label: "Documenti aziendali" }]}
         actions={<button type="button" className={`${btn} bg-blue-600 text-white hover:bg-blue-700`} onClick={() => { setForm(emptyForm()); setFile(null); }}>+ Nuovo documento</button>}
       />
@@ -238,6 +243,21 @@ export default function CompanyDocumentsPage() {
             <label className={label}>File (PDF o foto)
               <input className={input} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
+            {HOLDER_DOC_TYPES.has(form.doc_type) ? (
+              <>
+                <label className={label}>In possesso di
+                  <input className={input} value={form.holder_name} maxLength={120} placeholder="Nome e cognome"
+                    onChange={(e) => setForm((f) => (f ? { ...f, holder_name: e.target.value } : f))} />
+                </label>
+                <label className={label}>In possesso dal
+                  <DateInput className={input} value={form.held_from} onChange={(iso) => setForm((f) => (f ? { ...f, held_from: iso } : f))} />
+                </label>
+                <label className={label}>In possesso fino al
+                  <DateInput className={input} value={form.held_to} onChange={(iso) => setForm((f) => (f ? { ...f, held_to: iso } : f))} />
+                </label>
+                <p className="text-xs text-slate-500 sm:col-span-3">Vuoto &quot;fino al&quot; = la ha ancora. Nel nome scrivi solo le ultime 4 cifre della carta, mai il numero completo.</p>
+              </>
+            ) : null}
             <div className={`${label} sm:col-span-3`}>Avvisi email
               <div className="mt-1 flex flex-wrap items-center gap-3 font-normal text-slate-700">
                 <label className="flex items-center gap-1.5">
@@ -295,6 +315,11 @@ export default function CompanyDocumentsPage() {
                     <tr key={d.id} className="align-top">
                       <td className="px-2 py-2">
                         <p className="font-semibold text-slate-900">{d.title}</p>
+                        {HOLDER_DOC_TYPES.has(d.doc_type) && d.holder_name ? (
+                          <p className="text-xs font-semibold text-slate-700">
+                            In possesso di {d.holder_name}{d.held_from ? ` dal ${fmtDate(d.held_from)}` : ""}{d.held_to ? ` al ${fmtDate(d.held_to)}` : d.held_from ? " (attuale)" : ""}
+                          </p>
+                        ) : null}
                         <p className="text-xs text-slate-500">{COMPANY_DOC_LABEL[d.doc_type]}{d.issued_on ? ` · rilasciato ${fmtDate(d.issued_on)}` : ""}{d.note ? ` · ${d.note}` : ""}</p>
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap">

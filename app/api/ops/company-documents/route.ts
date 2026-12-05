@@ -8,13 +8,13 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
-import { COMPANY_DOC_TYPES } from "@/lib/company-documents";
+import { COMPANY_DOC_TYPES, HOLDER_DOC_TYPES, type CompanyDocType } from "@/lib/company-documents";
 import { MAINTENANCE_INVOICE_BUCKET, MAINTENANCE_INVOICE_MAX_BYTES, isAllowedInvoiceType } from "@/lib/server/maintenance-invoice";
 
 export const runtime = "nodejs";
 
 const ROLES = ["admin", "operator", "supervisor"];
-const FIELDS = "id, doc_type, title, issued_on, expiry_date, alert_days, note, document_name, document_path, document_uploaded_at, archived_at, created_at, updated_at";
+const FIELDS = "id, doc_type, title, issued_on, expiry_date, alert_days, holder_name, held_from, held_to, note, document_name, document_path, document_uploaded_at, archived_at, created_at, updated_at";
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)));
 const optionalDate = isoDate.nullable().optional().transform((v) => v || null);
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => v || null);
@@ -25,6 +25,9 @@ const docFields = {
   issued_on: optionalDate,
   expiry_date: optionalDate,
   note: optionalText(500),
+  holder_name: optionalText(120),
+  held_from: optionalDate,
+  held_to: optionalDate,
   // null = avvisi standard (20, 7, giorno stesso)
   alert_days: z.array(z.number().int().min(0).max(365)).min(1).max(6).nullable().optional()
     .transform((v) => (v && v.length ? [...new Set(v)].sort((a, b) => b - a) : null)),
@@ -49,6 +52,11 @@ function safeName(fileName: string) {
 }
 function datesOk(issued: unknown, expiry: unknown) {
   return !issued || !expiry || String(expiry) >= String(issued);
+}
+/** Possessore e periodo solo per le carte; per gli altri tipi si azzerano. */
+function holderFields(data: Record<string, unknown>) {
+  if (!HOLDER_DOC_TYPES.has(data.doc_type as CompanyDocType)) return { holder_name: null, held_from: null, held_to: null };
+  return { holder_name: data.holder_name ?? null, held_from: data.held_from ?? null, held_to: data.held_to ?? null };
 }
 
 export async function GET(request: NextRequest) {
@@ -87,7 +95,9 @@ export async function POST(request: NextRequest) {
 
   if (action === "create") {
     if (!datesOk(data.issued_on, data.expiry_date)) return NextResponse.json({ error: "La scadenza è prima del rilascio." }, { status: 400 });
+    if (!datesOk(data.held_from, data.held_to)) return NextResponse.json({ error: "Il periodo di possesso finisce prima di iniziare." }, { status: 400 });
     const { data: row, error } = await db.from("company_documents").insert({
+      ...holderFields(data),
       tenant_id: tenantId, doc_type: data.doc_type, title: data.title, issued_on: data.issued_on,
       expiry_date: data.expiry_date, alert_days: data.alert_days, note: data.note, created_by: auth.user.id,
     }).select("id").maybeSingle();
@@ -100,7 +110,9 @@ export async function POST(request: NextRequest) {
 
   if (action === "update") {
     if (!datesOk(data.issued_on, data.expiry_date)) return NextResponse.json({ error: "La scadenza è prima del rilascio." }, { status: 400 });
+    if (!datesOk(data.held_from, data.held_to)) return NextResponse.json({ error: "Il periodo di possesso finisce prima di iniziare." }, { status: 400 });
     const { error } = await db.from("company_documents").update({
+      ...holderFields(data),
       doc_type: data.doc_type, title: data.title, issued_on: data.issued_on, expiry_date: data.expiry_date,
       alert_days: data.alert_days, note: data.note, updated_at: new Date().toISOString(),
     }).eq("tenant_id", tenantId).eq("id", doc.id);
