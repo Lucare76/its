@@ -48,6 +48,8 @@ function cost(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100_000) return null;
   return Math.round(value * 100) / 100;
 }
+const DEDUPE_CHUNK = 40;
+
 function fingerprint(group: ParsedGroup) {
   return createHash("sha256").update([
     "maintenance-excel-v1", group.sheet, group.sourcePlate ?? "", group.rowStart,
@@ -176,11 +178,18 @@ export async function POST(request: NextRequest) {
         created_by: auth.user.id, legacy_import_fingerprint: fingerprint(group),
       }];
     });
+    // Controllo doppioni a blocchi: centinaia di impronte (64 caratteri l'una)
+    // in un solo filtro rendono l'indirizzo della richiesta troppo lungo e il
+    // database risponde "Bad Request".
     const fingerprints = rows.map((row) => row.legacy_import_fingerprint);
-    const { data: alreadyImported, error: duplicatesError } = await auth.admin.from("vehicle_maintenance")
-      .select("legacy_import_fingerprint").eq("tenant_id", tenantId).in("legacy_import_fingerprint", fingerprints);
-    if (duplicatesError) throw new Error(duplicatesError.message);
-    const existingFingerprints = new Set((alreadyImported ?? []).map((row) => row.legacy_import_fingerprint));
+    const existingFingerprints = new Set<string>();
+    for (let index = 0; index < fingerprints.length; index += DEDUPE_CHUNK) {
+      const { data: alreadyImported, error: duplicatesError } = await auth.admin.from("vehicle_maintenance")
+        .select("legacy_import_fingerprint").eq("tenant_id", tenantId)
+        .in("legacy_import_fingerprint", fingerprints.slice(index, index + DEDUPE_CHUNK));
+      if (duplicatesError) throw new Error(duplicatesError.message);
+      for (const row of alreadyImported ?? []) if (row.legacy_import_fingerprint) existingFingerprints.add(row.legacy_import_fingerprint);
+    }
     const rowsToInsert = rows.filter((row) => !existingFingerprints.has(row.legacy_import_fingerprint));
 
     for (let index = 0; index < rowsToInsert.length; index += 100) {
