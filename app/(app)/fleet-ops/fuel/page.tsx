@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FUEL_PAYMENT_LABELS, FUEL_PAYMENT_METHODS, fuelPaymentLabel, type FuelPaymentMethod } from "@/lib/fuel-payment";
+import { isPlausibleKmPerLiter, summarizeFuelSelection } from "@/lib/fleet-fuel-consumption";
 import { DateInput, SectionCard } from "@/components/ui";
 import { hasSupabaseEnv, supabase } from "@/lib/supabase/client";
 import { utaNetFromGross } from "@/lib/fuel-cost";
@@ -195,6 +196,13 @@ export default function FleetFuelPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<FuelRecord | null>(null);
+  // Rifornimenti spuntati per calcolare il consumo medio su un tratto.
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
+  const toggleChecked = (id: string) => setCheckedIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [requestedEditId, setRequestedEditId] = useState<string | null>(null);
@@ -321,6 +329,10 @@ export default function FleetFuelPage() {
       missingDocuments,
     };
   }, [approvedTotals, visibleRecords]);
+
+  const checkedRecords = useMemo(() => records.filter((record) => checkedIds.has(record.id)), [records, checkedIds]);
+  const checkedVehicleCount = useMemo(() => new Set(checkedRecords.map((record) => record.vehicle_id ?? record.rental_plate ?? "?")).size, [checkedRecords]);
+  const checkedSummary = useMemo(() => summarizeFuelSelection(checkedRecords), [checkedRecords]);
 
   const totalPages = Math.max(1, Math.ceil(visibleRecords.length / PAGE_SIZE));
   const paginatedRecords = useMemo(
@@ -905,6 +917,33 @@ export default function FleetFuelPage() {
               L&apos;elenco mostra solo i 250 rifornimenti più recenti (i totali qui sopra invece sono completi). Per vedere quelli più vecchi restringi il periodo con il filtro date.
             </p>
           ) : null}
+          {checkedRecords.length > 0 ? (
+            <div className="sticky top-2 z-20 mb-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm shadow-sm">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                <strong className="text-violet-900">{checkedSummary.count} {checkedSummary.count === 1 ? "rifornimento selezionato" : "rifornimenti selezionati"}</strong>
+                <span>Litri: <strong>{fmtLiters(checkedSummary.liters)}</strong></span>
+                <span>Costo: <strong>EUR {checkedSummary.cost.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                {checkedVehicleCount > 1 ? (
+                  <span className="font-semibold text-amber-800">Per il consumo medio seleziona rifornimenti di un solo mezzo.</span>
+                ) : checkedSummary.kmPerLiter != null && checkedSummary.kmSpan != null ? (
+                  <>
+                    <span>Km: <strong>{checkedSummary.firstKm?.toLocaleString("it-IT")} → {checkedSummary.lastKm?.toLocaleString("it-IT")}</strong> ({checkedSummary.kmSpan.toLocaleString("it-IT")} km)</span>
+                    <span>Consumo medio: <strong className={isPlausibleKmPerLiter(checkedSummary.kmSpan, checkedSummary.litersForAverage) ? "text-violet-900" : "text-rose-700"}>
+                      {checkedSummary.kmPerLiter.toFixed(2).replace(".", ",")} km/L · {(100 / checkedSummary.kmPerLiter).toFixed(1).replace(".", ",")} L/100 km
+                    </strong></span>
+                  </>
+                ) : (
+                  <span className="text-slate-600">Servono almeno 2 rifornimenti con i km per il consumo medio.</span>
+                )}
+                <button type="button" onClick={() => setCheckedIds(new Set())} className="ml-auto rounded-lg border border-violet-200 bg-white px-3 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-100">Deseleziona</button>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Consumo = km tra la prima e l&apos;ultima lettura ÷ litri messi dopo la prima lettura ({fmtLiters(checkedSummary.litersForAverage)}): il pieno della prima lettura copre km precedenti e non si conta.
+                {checkedSummary.missingKm > 0 ? ` ${checkedSummary.missingKm} senza km: i loro litri sono inclusi se stanno tra due letture.` : ""}
+                {checkedVehicleCount <= 1 && checkedSummary.kmPerLiter != null && checkedSummary.kmSpan != null && !isPlausibleKmPerLiter(checkedSummary.kmSpan, checkedSummary.litersForAverage) ? " Valore impossibile: probabilmente manca un rifornimento nella selezione o un km è sbagliato." : ""}
+              </p>
+            </div>
+          ) : null}
           {loading ? (
             <p className="text-sm text-slate-400">Caricamento...</p>
           ) : visibleRecords.length === 0 ? (
@@ -915,11 +954,13 @@ export default function FleetFuelPage() {
             <>
             {/* Sotto ~1040 px di riquadro la tabella scorre in orizzontale invece di tagliare Stato e dettaglio. */}
             <div className="hidden overflow-x-auto rounded-lg border border-slate-200 lg:block"><div className="min-w-[960px]">
-              <div className="grid grid-cols-[84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-[10px] font-bold uppercase text-slate-500">
-                <span>Data</span><span>Mezzo / autista</span><span>Distributore / Fornitore</span><span>Litri</span><span>Costo</span><span>EUR/L</span><span>Km</span><span>Documento</span><span>Stato</span><span />
+              <div className="grid grid-cols-[24px_84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-[10px] font-bold uppercase text-slate-500">
+                <span title="Seleziona per calcolare il consumo medio">✓</span><span>Data</span><span>Mezzo / autista</span><span>Distributore / Fornitore</span><span>Litri</span><span>Costo</span><span>EUR/L</span><span>Km</span><span>Documento</span><span>Stato</span><span />
               </div>
               {paginatedRecords.map((record) => (
-                <div key={record.id} role="button" tabIndex={0} aria-label={`Dettaglio rifornimento ${record.vehicle?.label ?? "veicolo"} del ${fmtDate(record.fuel_date)}`} onClick={() => setSelectedRecord(record)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedRecord(record); } }} className="grid w-full cursor-pointer grid-cols-[84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-100 bg-white px-4 py-3 text-left text-xs last:border-b-0 hover:bg-violet-50/40">
+                <div key={record.id} role="button" tabIndex={0} aria-label={`Dettaglio rifornimento ${record.vehicle?.label ?? "veicolo"} del ${fmtDate(record.fuel_date)}`} onClick={() => setSelectedRecord(record)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedRecord(record); } }} className="grid w-full cursor-pointer grid-cols-[24px_84px_minmax(170px,1.5fr)_minmax(120px,1fr)_64px_95px_56px_68px_minmax(90px,1fr)_90px_20px] items-center gap-2 border-b border-slate-100 bg-white px-4 py-3 text-left text-xs last:border-b-0 hover:bg-violet-50/40">
+                  <input type="checkbox" aria-label="Seleziona per il consumo medio" checked={checkedIds.has(record.id)}
+                    onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onChange={() => toggleChecked(record.id)} className="h-4 w-4 cursor-pointer" />
                   <span className="text-slate-600">{fmtDate(record.fuel_date)}</span>
                   <span className="min-w-0"><strong className="block truncate text-slate-900">{record.vehicle?.label ?? "Veicolo"}</strong><span className="text-slate-500">{record.vehicle?.plate ?? "Targa non indicata"}</span><span className={`block truncate ${record.driver_name ? "text-slate-700" : "italic text-slate-400"}`}>{record.driver_name ?? "Autista non indicato"}</span></span>
                   <span className="min-w-0"><span className="block truncate text-slate-600">{record.station ?? "Non indicato"}</span>{record.invoice_supplier ? <span className={`block text-[11px] font-semibold ${record.invoice_supplier === "CONTANTI" ? "text-amber-700" : "text-blue-700"}`}>{fuelPaymentLabel(record.invoice_supplier)}</span> : <button type="button" onClick={e => { e.stopPropagation(); openSupplierModal(record); }} className="block text-left text-[11px] font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900">Fornitore da associare</button>}</span>
@@ -938,6 +979,10 @@ export default function FleetFuelPage() {
                 <article key={record.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
+                      <label className="mb-1 flex items-center gap-2 text-xs font-semibold text-slate-500">
+                        <input type="checkbox" checked={checkedIds.has(record.id)} onChange={() => toggleChecked(record.id)} className="h-4 w-4" />
+                        Seleziona per il consumo medio
+                      </label>
                       <p className="text-sm font-semibold text-slate-900">
                         {record.vehicle?.label ?? "Veicolo"} {record.vehicle?.plate ? `- ${record.vehicle.plate}` : ""}
                       </p>

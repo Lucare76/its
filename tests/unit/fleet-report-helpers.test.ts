@@ -26,3 +26,39 @@ describe("fetchAllRows", () => {
     expect(result).toEqual({ data: null, error: { message: "boom" } });
   });
 });
+
+import { fuelIntervals, sortFuelReadings, summarizeFuelSelection } from "@/lib/fleet-fuel-consumption";
+
+describe("fuelIntervals", () => {
+  it("somma i litri dei rifornimenti senza km all'intervallo successivo", () => {
+    const entries = sortFuelReadings([
+      { fuel_date: "2026-01-01", liters: 60, km_at_fuel: 1000 },
+      { fuel_date: "2026-01-05", liters: 40, km_at_fuel: null },
+      { fuel_date: "2026-01-09", liters: 50, km_at_fuel: 2000 },
+    ]);
+    const [interval] = fuelIntervals(entries);
+    expect(interval).toMatchObject({ intervalKm: 1000, liters: 90, fills: 2, plausible: true });
+  });
+  it("km in discesa: intervallo non plausibile", () => {
+    const intervals = fuelIntervals([
+      { fuel_date: "2026-01-01", liters: 60, km_at_fuel: 5000 },
+      { fuel_date: "2026-01-05", liters: 40, km_at_fuel: 4000 },
+    ]);
+    expect(intervals[0].plausible).toBe(false);
+  });
+});
+
+describe("summarizeFuelSelection", () => {
+  it("media km/L sulla selezione, escluso il pieno della prima lettura", () => {
+    const s = summarizeFuelSelection([
+      { fuel_date: "2026-01-09", liters: 50, km_at_fuel: 2000, cost: 90 },
+      { fuel_date: "2026-01-01", liters: 60, km_at_fuel: 1000, cost: 100 },
+      { fuel_date: "2026-01-05", liters: 40, km_at_fuel: null, cost: 70 },
+    ]);
+    expect(s).toMatchObject({ count: 3, liters: 150, cost: 260, kmSpan: 1000, litersForAverage: 90, missingKm: 1 });
+    expect(s.kmPerLiter).toBeCloseTo(11.11, 2);
+  });
+  it("senza due letture km non calcola la media", () => {
+    expect(summarizeFuelSelection([{ fuel_date: "2026-01-01", liters: 60, km_at_fuel: null }]).kmPerLiter).toBeNull();
+  });
+});
