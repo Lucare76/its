@@ -1,6 +1,6 @@
 "use client";
 
-import { FUEL_PAYMENT_LABELS, FUEL_PAYMENT_METHODS, type FuelPaymentMethod } from "@/lib/fuel-payment";
+import { FUEL_PAYMENT_LABELS, FUEL_PAYMENT_METHODS, requiresFuelCost, type FuelPaymentMethod } from "@/lib/fuel-payment";
 import { useEffect, useRef, useState } from "react";
 import { use } from "react";
 import { createClient } from "@supabase/supabase-js";
@@ -744,12 +744,17 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                 <select required value={fuelSupplier} onChange={(e) => setFuelSupplier(e.target.value)} style={inputStyle}>
                   <option value="">Seleziona</option>
                   {FUEL_PAYMENT_METHODS.map((method) => <option key={method} value={method}>
-                    {method === "CONTANTI" ? "Contanti o carta di credito mia — ho pagato io" : FUEL_PAYMENT_LABELS[method]}
+                    {method === "CONTANTI" ? "Contanti — ho pagato io" : FUEL_PAYMENT_LABELS[method]}
                   </option>)}
                 </select>
                 <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>
                   Scegli la carta usata, non la marca del distributore: con la carta UTA a una pompa Q8 scegli UTA.
                 </p>
+                {fuelSupplier === "CARTA_CREDITO" && (
+                  <p style={{ color: "#fbbf24", fontSize: 13, marginTop: 6 }}>
+                    Carta di credito aziendale: conserva lo scontrino. L&apos;importo è obbligatorio.
+                  </p>
+                )}
                 {fuelSupplier === "CONTANTI" && (
                   <p style={{ color: "#fbbf24", fontSize: 13, marginTop: 6 }}>
                     Conserva lo scontrino e consegnalo in ufficio. L&apos;importo è obbligatorio.
@@ -771,8 +776,8 @@ export default function VehicleQRPage({ params }: { params: Promise<{ token: str
                   <input type="number" min="0" step="0.01" value={fuelLiters} onChange={(e) => setFuelLiters(e.target.value)} placeholder="Es. 60" style={inputStyle} />
                 </div>
                 <div>
-                  <label style={labelStyle}>Importo pagato (€){fuelSupplier === "UTA" ? " — IVA inclusa" : ""}{fuelSupplier === "CONTANTI" ? " *" : ""}</label>
-                  <input type="number" min="0" step="0.01" required={fuelSupplier === "CONTANTI"} value={fuelCost} onChange={(e) => setFuelCost(e.target.value)} placeholder="Es. 95.00" style={inputStyle} />
+                  <label style={labelStyle}>Importo pagato (€){fuelSupplier === "UTA" ? " — IVA inclusa" : ""}{requiresFuelCost(fuelSupplier) ? " *" : ""}</label>
+                  <input type="number" min="0" step="0.01" required={requiresFuelCost(fuelSupplier)} value={fuelCost} onChange={(e) => setFuelCost(e.target.value)} placeholder="Es. 95.00" style={inputStyle} />
                 </div>
                 <div>
                   <label style={labelStyle}>Km al rifornimento</label>

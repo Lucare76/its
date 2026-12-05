@@ -272,8 +272,19 @@ describe("SEC-06 — sanitizzazione errori su vehicle/[token]", () => {
     const noCost = await callPost({ action: "fuel", liters: 20, invoice_supplier: "CONTANTI", station: "Forio", driver_name: "Mario Rossi" });
     const unknown = await callPost({ action: "fuel", liters: 20, cost: 40, invoice_supplier: "SHELL", station: "Forio", driver_name: "Mario Rossi" });
     expect([noCost.status, unknown.status]).toEqual([400, 400]);
-    expect(await noCost.json()).toEqual({ error: "Pagato con contanti o carta di credito: inserisci l'importo pagato." });
+    expect(await noCost.json()).toEqual({ error: "Pagato in contanti: inserisci l'importo pagato." });
     expect(fake.tables.vehicle_fuel).toHaveLength(2);
+  });
+
+  it("QR: carta di credito aziendale separata dai contanti, importo obbligatorio", async () => {
+    const fake = createFakeAdmin({ vehicles: [baseVehicle()] });
+    mocks.createClient.mockReturnValue(fake.admin);
+    const ok = await callPost({ action: "fuel", liters: 30, cost: 70, invoice_supplier: "CARTA_CREDITO", station: "Forio", driver_name: "Mario Rossi" });
+    expect(ok.status).toBe(200);
+    expect(fake.tables.vehicle_fuel[0]).toMatchObject({ invoice_supplier: "CARTA_CREDITO", cost: 70, gross_cost: null });
+    const noCost = await callPost({ action: "fuel", liters: 30, invoice_supplier: "CARTA_CREDITO", station: "Forio", driver_name: "Mario Rossi" });
+    expect(noCost.status).toBe(400);
+    expect(await noCost.json()).toEqual({ error: "Pagato con carta di credito: inserisci l'importo pagato." });
   });
 
   it("QR: località del distributore obbligatoria (assente, vuota o di un carattere)", async () => {
