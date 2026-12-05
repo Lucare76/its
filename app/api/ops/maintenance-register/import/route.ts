@@ -152,6 +152,8 @@ export async function POST(request: NextRequest) {
       const { data, error } = await auth.admin.from("vehicles").insert({
         tenant_id: tenantId, label: source.label || "Mezzo storico", plate: source.plate,
         active: false, decommissioned_at: new Date().toISOString().slice(0, 10),
+        // Richiesti dal vincolo vehicles_decommission_check (migrazione 0304).
+        decommission_recorded_at: new Date().toISOString(), decommissioned_by: auth.user.id,
         decommission_reason: "other",
         decommission_note: "Creato dall'importazione dello storico Excel. Dismesso/da verificare prima di un eventuale ripristino.",
       }).select("id, label, plate, active, decommissioned_at").single();
