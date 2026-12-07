@@ -4,7 +4,7 @@
  * minibus 25 + minibus 14 + ...); i nomi li controlla l'assistente al porto.
  */
 
-export type DispatchLoad = { id: string; label: string; pax: number };
+export type DispatchLoad = { id: string; label: string; pax: number; zone?: string | null };
 export type DispatchDriver = { id: string; name: string; capacity: number | null };
 export type DispatchSplit = { driverId: string; loadId: string; loadLabel: string; pax: number };
 
@@ -16,31 +16,57 @@ export function seatsOf(driver: DispatchDriver): number {
 }
 
 /**
- * Proposta automatica. Hotel dal più grande: prima si cerca un mezzo che lo
- * porti tutto intero (il più piccolo che basta, per non sprecare i grandi);
- * se nessuno basta si riempie il mezzo con più posti liberi e il resto passa
- * al successivo. Quello che non entra resta da assegnare.
+ * Proposta automatica. Hotel dal più grande. Se un hotel entra intero in un
+ * mezzo si sceglie, tra quelli che bastano (il più piccolo, per non sprecare
+ * i grandi):
+ *   1. un autista che porta già un hotel della stessa zona;
+ *   2. un autista ancora vuoto;
+ *   3. qualunque autista con posti.
+ * Così gli hotel piccoli vicini finiscono insieme (es. La Villa + Carlo Magno)
+ * invece di riempire i posti avanzati di chi va da un'altra parte.
+ * Se nessun mezzo basta si riempie quello con più posti liberi e il resto
+ * passa al successivo. Quello che non entra resta da assegnare.
  */
 export function proposeDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
   const free = new Map(drivers.map((driver) => [driver.id, seatsOf(driver)]));
+  const zonesByDriver = new Map<string, Set<string>>();
+  const used = new Set<string>();
   const splits: DispatchSplit[] = [];
   const unassigned: DispatchLoad[] = [];
   const sorted = [...loads].filter((load) => load.pax > 0).sort((a, b) => b.pax - a.pax || a.label.localeCompare(b.label));
+  const zoneKey = (load: DispatchLoad) => load.zone?.trim().toLowerCase() || null;
+  // Passeggeri ancora da sistemare per zona: un autista vuoto scelto per un
+  // hotel deve, se possibile, avere posto anche per i vicini che seguono.
+  const pendingByZone = new Map<string, number>();
+  for (const load of sorted) {
+    const key = zoneKey(load);
+    if (key) pendingByZone.set(key, (pendingByZone.get(key) ?? 0) + load.pax);
+  }
   for (const load of sorted) {
     let remaining = load.pax;
     while (remaining > 0) {
       const candidates = drivers.filter((driver) => (free.get(driver.id) ?? 0) > 0);
       if (candidates.length === 0) break;
-      const fitting = candidates.filter((driver) => (free.get(driver.id) ?? 0) >= remaining)
-        .sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0));
-      const chosen = fitting[0] ?? [...candidates].sort((a, b) => (free.get(b.id) ?? 0) - (free.get(a.id) ?? 0))[0];
+      const bestFit = (list: DispatchDriver[]) => [...list].sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0))[0];
+      const fitting = candidates.filter((driver) => (free.get(driver.id) ?? 0) >= remaining);
+      const zone = zoneKey(load);
+      const sameZone = zone ? fitting.filter((driver) => zonesByDriver.get(driver.id)?.has(zone)) : [];
+      const empty = fitting.filter((driver) => !used.has(driver.id));
+      const zoneDemand = zone ? pendingByZone.get(zone) ?? remaining : remaining;
+      const emptyForZone = empty.filter((driver) => (free.get(driver.id) ?? 0) >= zoneDemand);
+      const chosen = bestFit(sameZone) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
+        ?? [...candidates].sort((a, b) => (free.get(b.id) ?? 0) - (free.get(a.id) ?? 0))[0];
       const take = Math.min(remaining, free.get(chosen.id) ?? 0);
       const existing = splits.find((split) => split.driverId === chosen.id && split.loadId === load.id);
       if (existing) existing.pax += take;
       else splits.push({ driverId: chosen.id, loadId: load.id, loadLabel: load.label, pax: take });
       free.set(chosen.id, (free.get(chosen.id) ?? 0) - take);
+      used.add(chosen.id);
+      if (zone) zonesByDriver.set(chosen.id, (zonesByDriver.get(chosen.id) ?? new Set<string>()).add(zone));
       remaining -= take;
     }
+    const key = zoneKey(load);
+    if (key) pendingByZone.set(key, Math.max(0, (pendingByZone.get(key) ?? 0) - load.pax));
     if (remaining > 0) unassigned.push({ ...load, pax: remaining });
   }
   return { splits, unassigned };

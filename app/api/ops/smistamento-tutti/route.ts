@@ -15,6 +15,29 @@ export const runtime = "nodejs";
 const ROLES = ["admin", "operator", "supervisor"];
 const MISSING_TABLE = new Set(["42P01", "PGRST205"]);
 
+/** Posti del mezzo guidato più spesso da ogni autista (per user_id). */
+function usualVehicleSeats(rows: Array<{ driver_user_id: string; vehicle_label: string }>, capacityByVehicle: Map<string, number | null>) {
+  const counts = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    if (!row.driver_user_id || !row.vehicle_label) continue;
+    const perDriver = counts.get(row.driver_user_id) ?? new Map<string, number>();
+    perDriver.set(row.vehicle_label, (perDriver.get(row.vehicle_label) ?? 0) + 1);
+    counts.set(row.driver_user_id, perDriver);
+  }
+  const seats = new Map<string, number>();
+  for (const [userId, perDriver] of counts) {
+    const [label] = [...perDriver.entries()].sort((a, b) => b[1] - a[1])[0];
+    const capacity = capacityByVehicle.get(label);
+    if (capacity && capacity > 0) seats.set(userId, capacity);
+  }
+  return seats;
+}
+
+function pickSeats(options: Array<[string, number | null]>) {
+  const found = options.find(([, value]) => typeof value === "number" && value > 0 && value <= 120);
+  return found ? { source: found[0], value: found[1] as number } : null;
+}
+
 export async function GET(request: NextRequest) {
   const auth = await authorizePricingRequest(request, ROLES);
   if (auth instanceof NextResponse) return auth;
@@ -23,15 +46,22 @@ export async function GET(request: NextRequest) {
   const tenantId = auth.membership.tenant_id;
   const db = auth.admin as unknown as SupabaseClient;
 
-  const [servicesRes, hotelsRes, configsRes, splitsRes, registry] = await Promise.all([
+  const since = new Date(Date.parse(`${date.data}T00:00:00Z`) - 30 * 86_400_000).toISOString();
+  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes] = await Promise.all([
     db.from("services")
       .select("id, direction, status, time, pax, vessel, meeting_point, origin_place_type, origin_place_id, hotel_id, destination_place_id, orario_barca, ferry_details")
       .eq("tenant_id", tenantId).eq("date", date.data).eq("direction", "arrival").neq("status", "cancelled").neq("is_draft", true).limit(3000),
-    db.from("hotels").select("id, name").eq("tenant_id", tenantId),
+    db.from("hotels").select("id, name, zone").eq("tenant_id", tenantId),
     db.from("collective_ferry_convocations").select("event_key, active, last_departure").eq("tenant_id", tenantId).eq("date", date.data),
     db.from("collective_dispatch_splits").select("event_key, driver_profile_id, driver_name, capacity, load_id, load_label, pax, position")
       .eq("tenant_id", tenantId).eq("date", date.data).order("position"),
     listDriverRegistry(auth.admin, tenantId),
+    // Ultimi posti indicati da Mario per ogni autista (smistamenti precedenti).
+    db.from("collective_dispatch_splits").select("driver_profile_id, capacity, date")
+      .eq("tenant_id", tenantId).lt("date", date.data).not("capacity", "is", null).order("date", { ascending: false }).limit(500),
+    // Mezzo guidato più spesso negli ultimi 30 giorni.
+    db.from("assignments").select("driver_user_id, vehicle_label").eq("tenant_id", tenantId).gte("created_at", since).limit(5000),
+    db.from("vehicles").select("label, capacity").eq("tenant_id", tenantId).eq("active", true),
   ]);
   const error = servicesRes.error ?? hotelsRes.error ?? configsRes.error;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -39,16 +69,37 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: splitsRes.error.message }, { status: 500 });
   }
 
-  const hotels = new Map(((hotelsRes.data ?? []) as Array<{ id: string; name: string }>).map((hotel) => [hotel.id, { name: hotel.name }]));
+  const hotelRows = (hotelsRes.data ?? []) as Array<{ id: string; name: string; zone: string | null }>;
+  const hotels = new Map(hotelRows.map((hotel) => [hotel.id, { name: hotel.name }]));
+  const zoneByHotel = new Map(hotelRows.map((hotel) => [hotel.id, hotel.zone?.trim() || null]));
+  // Zona di ogni carico: stessa chiave usata da buildArrivalConvocations.
+  const zoneByLoad = new Map<string, string | null>();
+  for (const service of (servicesRes.data ?? []) as ConvocationArrival[]) {
+    const loadId = service.destination_place_id ?? service.hotel_id ?? service.id;
+    if (!zoneByLoad.get(loadId)) zoneByLoad.set(loadId, service.hotel_id ? zoneByHotel.get(service.hotel_id) ?? null : null);
+  }
   const activeTutti = new Set(((configsRes.data ?? []) as Array<{ event_key: string; active: boolean }>).filter((c) => c.active).map((c) => c.event_key));
   const events = buildArrivalConvocations((servicesRes.data ?? []) as ConvocationArrival[], hotels).map((event) => ({
     key: event.id, time: event.time, company: event.company, port: event.port, ferry_time: event.ferryTime, pax: event.pax,
     tutti: activeTutti.has(event.id),
-    loads: event.loads.map((load) => ({ id: load.id, label: load.label, pax: load.pax })),
+    loads: event.loads.map((load) => ({ id: load.id, label: load.label, pax: load.pax, zone: zoneByLoad.get(load.id) ?? null })),
   }));
+  const lastSeats = new Map<string, number>();
+  for (const row of (lastSeatsRes.error ? [] : lastSeatsRes.data ?? []) as Array<{ driver_profile_id: string; capacity: number | null }>) {
+    if (row.capacity && !lastSeats.has(row.driver_profile_id)) lastSeats.set(row.driver_profile_id, row.capacity);
+  }
+  const capacityByVehicle = new Map(((vehiclesRes.data ?? []) as Array<{ label: string; capacity: number | null }>).map((v) => [v.label, v.capacity]));
+  const usualSeats = usualVehicleSeats((recentAssignmentsRes.data ?? []) as Array<{ driver_user_id: string; vehicle_label: string }>, capacityByVehicle);
   const drivers = registry
     .filter((driver) => !driver.access_suspended)
-    .map((driver) => ({ id: driver.id, name: driver.full_name, capacity: driver.max_vehicle_capacity ?? null }))
+    .map((driver) => {
+      const seat = pickSeats([
+        ["ultimo smistamento", lastSeats.get(driver.id) ?? null],
+        ["scheda autista", driver.max_vehicle_capacity ?? null],
+        ["mezzo abituale", driver.user_id ? usualSeats.get(driver.user_id) ?? null : null],
+      ]);
+      return { id: driver.id, name: driver.full_name, capacity: seat?.value ?? null, capacity_source: seat?.source ?? null };
+    })
     .sort((a, b) => a.name.localeCompare(b.name, "it"));
 
   return NextResponse.json({

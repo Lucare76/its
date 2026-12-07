@@ -9,7 +9,7 @@ import {
 } from "@/lib/collective-dispatch";
 
 type EventRow = { key: string; time: string; company: string; port: string; ferry_time: string; pax: number; tutti: boolean; loads: DispatchLoad[] };
-type DriverRow = { id: string; name: string; capacity: number | null };
+type DriverRow = { id: string; name: string; capacity: number | null; capacity_source?: string | null };
 type SavedSplit = { event_key: string; driver_profile_id: string; driver_name: string; capacity: number | null; load_id: string; load_label: string; pax: number };
 
 function todayIso() {
@@ -72,6 +72,23 @@ export default function SmistamentoPage() {
   const loads = useMemo(() => event?.loads ?? [], [event]);
   const check = useMemo(() => checkDispatch(loads, team, splits), [loads, team, splits]);
   const teamSeats = team.reduce((sum, driver) => sum + seatsOf(driver), 0);
+  // Differenze tra smistamento e prenotazioni nel gestionale: vanno corrette
+  // anche lì, altrimenti la prossima proposta riparte da numeri sbagliati.
+  const differences = useMemo(() => {
+    const lines: string[] = [];
+    for (const l of loads) {
+      const left = check.remainingByLoad.get(l.id) ?? l.pax;
+      if (left < 0) lines.push(`${l.label}: smistati ${l.pax - left}, nel gestionale ${l.pax}`);
+    }
+    const manual = new Map<string, number>();
+    for (const sp of splits) if (sp.loadId.startsWith("manual:") && sp.pax > 0) manual.set(sp.loadLabel, (manual.get(sp.loadLabel) ?? 0) + sp.pax);
+    for (const [label, pax] of manual) lines.push(`${label}: ${pax} pax non presenti tra gli arrivi di questa nave`);
+    if (splits.length > 0) for (const l of loads) {
+      const left = check.remainingByLoad.get(l.id) ?? l.pax;
+      if (left === l.pax) lines.push(`${l.label}: ${l.pax} pax nel gestionale, nessuno smistato`);
+    }
+    return lines;
+  }, [loads, splits, check]);
 
   function change(next: DispatchSplit[]) { setSplits(next); setDirty(true); setMessage(null); }
 
@@ -179,7 +196,7 @@ export default function SmistamentoPage() {
                   const left = check.remainingByLoad.get(l.id) ?? l.pax;
                   return (
                     <li key={l.id} className="flex items-center justify-between py-1.5">
-                      <span className="font-semibold text-slate-800">{l.label}</span>
+                      <span><span className="font-semibold text-slate-800">{l.label}</span>{l.zone ? <span className="ml-2 text-xs text-slate-500">{l.zone}</span> : null}</span>
                       <span className="flex items-center gap-2">
                         <span className="text-slate-500">{l.pax} pax</span>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${left === 0 ? "bg-emerald-100 text-emerald-800" : left > 0 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>
@@ -192,7 +209,7 @@ export default function SmistamentoPage() {
               </ul>
             </SectionCard>
             <SectionCard title={`Autisti al porto (${team.length} · ${teamSeats} posti)`}>
-              <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. Senza posti indicati: {DEFAULT_SEATS}.</p>
+              <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. I posti proposti vengono dall&apos;ultimo smistamento, dalla scheda autista o dal mezzo guidato più spesso; altrimenti {DEFAULT_SEATS}.</p>
               <div className="flex flex-wrap gap-2">
                 {allDrivers.map((d) => {
                   const member = team.find((t) => t.id === d.id);
@@ -203,6 +220,7 @@ export default function SmistamentoPage() {
                       </label>
                       {member ? (
                         <input type="number" min="1" max="120" aria-label={`Posti ${d.name}`} className="w-12 rounded border border-slate-200 px-1 text-right"
+                          title={d.capacity_source ? `Posti da: ${d.capacity_source}` : `Posti non indicati: si usano ${DEFAULT_SEATS}`}
                           value={member.capacity ?? ""} placeholder={String(DEFAULT_SEATS)} onChange={(e) => setSeats(d.id, e.target.value)} />
                       ) : null}
                     </span>
@@ -226,6 +244,12 @@ export default function SmistamentoPage() {
             </span>
           </div>
 
+          {differences.length > 0 ? (
+            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden">
+              <p className="font-semibold">Smistamento diverso dalle prenotazioni: aggiorna i servizi nel gestionale.</p>
+              <ul className="mt-1 list-disc pl-5">{differences.map((line) => <li key={line}>{line}</li>)}</ul>
+            </div>
+          ) : null}
           <h2 className="mb-3 hidden text-xl font-bold print:block">{eventTitle(event)} · {date.split("-").reverse().join("/")}</h2>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 print:grid-cols-4">
             {team.map((driver) => {
@@ -241,8 +265,17 @@ export default function SmistamentoPage() {
                     {splits.map((split, index) => split.driverId !== driver.id ? null : (
                       <li key={index} className="flex items-center gap-2 px-2 py-1.5">
                         <select className="min-w-0 flex-1 rounded border border-slate-200 px-1 py-1 text-sm font-semibold uppercase print:border-0 print:appearance-none" value={split.loadId}
-                          onChange={(e) => { const l = loads.find((x) => x.id === e.target.value); if (l) updateSplit(index, { loadId: l.id, loadLabel: l.label }); }}>
+                          onChange={(e) => {
+                            if (e.target.value === "__other__") {
+                              const name = window.prompt("Nome dell'hotel non presente tra gli arrivi:")?.trim();
+                              if (name) updateSplit(index, { loadId: `manual:${name.toLowerCase()}`, loadLabel: name });
+                              return;
+                            }
+                            const l = loads.find((x) => x.id === e.target.value); if (l) updateSplit(index, { loadId: l.id, loadLabel: l.label });
+                          }}>
                           {loads.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                          {split.loadId.startsWith("manual:") ? <option value={split.loadId}>{split.loadLabel} (a mano)</option> : null}
+                          <option value="__other__">Altro hotel…</option>
                         </select>
                         <input type="number" min="1" max="500" className="w-14 rounded border border-slate-200 px-1 py-1 text-right text-sm font-bold print:border-0" value={split.pax}
                           onChange={(e) => updateSplit(index, { pax: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} />
