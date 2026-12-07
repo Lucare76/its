@@ -65,4 +65,20 @@ describe("checkDispatch e messaggio", () => {
     ]);
     expect(text).toBe("*Smistamento 15:40 Ischia*\n\n*ILARIA* (25 pax)\n- COLELLA 21\n- CRISTALLO 4");
   });
+
+  it("hotel piccoli della stessa zona sullo stesso autista; zona diversa su un autista vuoto", () => {
+    const { splits } = proposeDispatch([
+      { id: "colella", label: "Colella", pax: 21, zone: "Ischia" },
+      { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cristallo", label: "Cristallo", pax: 4, zone: "Ischia" },
+      { id: "referd", label: "Re Ferdinando", pax: 4, zone: "Ischia Porto" },
+      { id: "cmagno", label: "C. Magno", pax: 2, zone: "Forio" },
+    ], [
+      { id: "ilaria", name: "Ilaria", capacity: 25 }, { id: "andy", name: "Andy", capacity: 9 }, { id: "alberto", name: "Alberto", capacity: 8 },
+    ]);
+    const who = (load: string) => splits.filter((s) => s.loadId === load).map((s) => s.driverId);
+    expect(who("cristallo")).toEqual(["ilaria"]); // stessa zona del Colella
+    expect(who("cmagno")).toEqual(who("lavilla")); // Forio insieme
+    expect(who("referd")).not.toEqual(who("lavilla"));
+  });
 });
