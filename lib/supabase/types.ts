@@ -2374,6 +2374,63 @@ export type Database = {
           },
         ]
       }
+      collective_dispatch_splits: {
+        Row: {
+          capacity: number | null
+          created_at: string
+          date: string
+          driver_name: string
+          driver_profile_id: string
+          event_key: string
+          id: string
+          load_id: string
+          load_label: string
+          pax: number
+          position: number
+          tenant_id: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          capacity?: number | null
+          created_at?: string
+          date: string
+          driver_name: string
+          driver_profile_id: string
+          event_key: string
+          id?: string
+          load_id: string
+          load_label: string
+          pax: number
+          position?: number
+          tenant_id: string
+          updated_by?: string | null
+        }
+        Update: {
+          capacity?: number | null
+          created_at?: string
+          date?: string
+          driver_name?: string
+          driver_profile_id?: string
+          event_key?: string
+          id?: string
+          load_id?: string
+          load_label?: string
+          pax?: number
+          position?: number
+          tenant_id?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collective_dispatch_splits_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       collective_ferry_convocations: {
         Row: {
           active: boolean
