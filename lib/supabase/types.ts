@@ -2422,6 +2422,48 @@ export type Database = {
           },
         ]
       }
+      collective_dispatch_hotel_pairs: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          hotel_a: string
+          hotel_b: string
+          id: string
+          label_a: string
+          label_b: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          hotel_a: string
+          hotel_b: string
+          id?: string
+          label_a: string
+          label_b: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          hotel_a?: string
+          hotel_b?: string
+          id?: string
+          label_a?: string
+          label_b?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "collective_dispatch_hotel_pairs_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       collective_dispatch_splits: {
         Row: {
           capacity: number | null
