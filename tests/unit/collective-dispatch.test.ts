@@ -220,3 +220,43 @@ describe("hotel vicini (abbinamenti di Mario)", () => {
     expect(who("svizzera")).not.toBe(who("lavilla"));
   });
 });
+
+import { roadDetour, type RoadTimes } from "@/lib/collective-dispatch";
+
+describe("strade vere (OSRM)", () => {
+  // Tempi inventati per il test: Carlo Magno è a 1 minuto dalla strada che porta a La Villa,
+  // mentre per la Svizzera bisogna tornare indietro.
+  const times: RoadTimes = {
+    fromPort: { svizzera: 12, lavilla: 16, cmagno: 15 },
+    between: {
+      cmagno: { lavilla: 2, svizzera: 6 },
+      lavilla: { cmagno: 2, svizzera: 7 },
+      svizzera: { cmagno: 6, lavilla: 7 },
+    },
+  };
+  it("deviazione: passare da Carlo Magno andando a La Villa costa 1 minuto", () => {
+    expect(roadDetour(times, "cmagno", "lavilla")).toBe(1);
+    expect(roadDetour(times, "cmagno", "svizzera")).toBe(9);
+  });
+  it("con i tempi su strada Carlo Magno va con La Villa senza abbinamento manuale", () => {
+    const loads = [
+      { id: "svizzera", label: "Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+      { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cmagno", label: "Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+    ];
+    const drivers = [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }];
+    const r = proposeDispatch(loads, drivers, { roadTimes: times });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("lavilla"));
+  });
+  it("senza tempi su strada restano le zone", () => {
+    const loads = [
+      { id: "svizzera", label: "Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+      { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cmagno", label: "Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+    ];
+    const r = proposeDispatch(loads, [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }], { roadTimes: null });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("svizzera"));
+  });
+});

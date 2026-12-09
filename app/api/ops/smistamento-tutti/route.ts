@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
     db.from("services")
       .select("id, direction, status, time, pax, vessel, meeting_point, origin_place_type, origin_place_id, hotel_id, destination_place_id, orario_barca, ferry_details")
       .eq("tenant_id", tenantId).eq("date", date.data).eq("direction", "arrival").neq("status", "cancelled").neq("is_draft", true).limit(3000),
-    db.from("hotels").select("id, name, zone").eq("tenant_id", tenantId),
+    db.from("hotels").select("id, name, zone, lat, lng").eq("tenant_id", tenantId),
     db.from("collective_ferry_convocations").select("event_key, active, last_departure").eq("tenant_id", tenantId).eq("date", date.data),
     db.from("collective_dispatch_splits").select("event_key, driver_profile_id, driver_name, capacity, load_id, load_label, pax, position")
       .eq("tenant_id", tenantId).eq("date", date.data).order("position"),
@@ -79,20 +79,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: splitsRes.error.message }, { status: 500 });
   }
 
-  const hotelRows = (hotelsRes.data ?? []) as Array<{ id: string; name: string; zone: string | null }>;
+  const hotelRows = (hotelsRes.data ?? []) as Array<{ id: string; name: string; zone: string | null; lat: number | null; lng: number | null }>;
+  const coordsByHotel = new Map(hotelRows.map((hotel) => [hotel.id, hotel.lat != null && hotel.lng != null ? { lat: hotel.lat, lng: hotel.lng } : null]));
   const hotels = new Map(hotelRows.map((hotel) => [hotel.id, { name: hotel.name }]));
   const zoneByHotel = new Map(hotelRows.map((hotel) => [hotel.id, hotel.zone?.trim() || null]));
   // Zona di ogni carico: stessa chiave usata da buildArrivalConvocations.
   const zoneByLoad = new Map<string, string | null>();
+  const coordsByLoad = new Map<string, { lat: number; lng: number } | null>();
   for (const service of (servicesRes.data ?? []) as ConvocationArrival[]) {
     const loadId = service.destination_place_id ?? service.hotel_id ?? service.id;
     if (!zoneByLoad.get(loadId)) zoneByLoad.set(loadId, service.hotel_id ? zoneByHotel.get(service.hotel_id) ?? null : null);
+    if (!coordsByLoad.get(loadId)) coordsByLoad.set(loadId, service.hotel_id ? coordsByHotel.get(service.hotel_id) ?? null : null);
   }
   const activeTutti = new Set(((configsRes.data ?? []) as Array<{ event_key: string; active: boolean }>).filter((c) => c.active).map((c) => c.event_key));
   const events = buildArrivalConvocations((servicesRes.data ?? []) as ConvocationArrival[], hotels).map((event) => ({
     key: event.id, time: event.time, company: event.company, port: event.port, ferry_time: event.ferryTime, pax: event.pax,
     tutti: activeTutti.has(event.id),
-    loads: event.loads.map((load) => ({ id: load.id, label: load.label, pax: load.pax, zone: zoneByLoad.get(load.id) ?? null })),
+    loads: event.loads.map((load) => ({
+      id: load.id, label: load.label, pax: load.pax, zone: zoneByLoad.get(load.id) ?? null,
+      lat: coordsByLoad.get(load.id)?.lat ?? null, lng: coordsByLoad.get(load.id)?.lng ?? null,
+    })),
   }));
   const lastSeats = new Map<string, number>();
   for (const row of (lastSeatsRes.error ? [] : lastSeatsRes.data ?? []) as Array<{ driver_profile_id: string; capacity: number | null }>) {
@@ -136,7 +142,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     events, drivers,
     // Anagrafica hotel per aggiungere un hotel imbarcato non prenotato con la sua zona.
-    hotels: hotelRows.map((hotel) => ({ id: hotel.id, name: hotel.name, zone: hotel.zone?.trim() || operationalZoneFromText(hotel.name) }))
+    hotels: hotelRows.map((hotel) => ({ id: hotel.id, name: hotel.name, zone: hotel.zone?.trim() || operationalZoneFromText(hotel.name), lat: hotel.lat, lng: hotel.lng }))
       .sort((a, b) => a.name.localeCompare(b.name, "it")),
     splits: splitsRes.error ? [] : splitsRes.data ?? [],
     boarded: boardedRes.error ? [] : boardedRes.data ?? [],

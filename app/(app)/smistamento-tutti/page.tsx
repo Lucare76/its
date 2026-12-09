@@ -6,7 +6,7 @@ import { getToken } from "@/lib/supabase/client";
 import { operationalZoneFromText } from "@/lib/operational-zone";
 import {
   DEFAULT_SEATS, boardingDifferences, hotelKey, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
-  type BoardedEntry, type DayVehicle, type DispatchDriver, type DispatchLoad, type DispatchSplit,
+  type BoardedEntry, type DayVehicle, type RoadTimes, type DispatchDriver, type DispatchLoad, type DispatchSplit,
 } from "@/lib/collective-dispatch";
 
 type EventRow = { key: string; time: string; company: string; port: string; ferry_time: string; pax: number; tutti: boolean; loads: DispatchLoad[] };
@@ -43,7 +43,9 @@ export default function SmistamentoPage() {
   // Mezzi oltre questi posti (404 da 40, bus da 50) si fermano lontano dallo
   // sbarco: si usano solo se i piccoli non bastano.
   const [maxPortSeats, setMaxPortSeats] = useState(26);
-  const [hotelRegistry, setHotelRegistry] = useState<Array<{ id: string; name: string; zone: string | null }>>([]);
+  const [hotelRegistry, setHotelRegistry] = useState<Array<{ id: string; name: string; zone: string | null; lat?: number | null; lng?: number | null }>>([]);
+  // Tempi su strada (OSRM) per l'arrivo scelto; null = non ancora chiesti.
+  const [roadTimes, setRoadTimes] = useState<{ key: string; times: RoadTimes | null; note: string } | null>(null);
   const [newHotel, setNewHotel] = useState({ name: "", pax: "" });
   // Hotel vicini indicati da Mario (es. Carlo Magno ↔ La Villa): stesso autista.
   const [pairs, setPairs] = useState<Array<{ id: string; hotel_a: string; hotel_b: string; label_a: string; label_b: string }>>([]);
@@ -123,11 +125,12 @@ export default function SmistamentoPage() {
     const known = hotelRegistry.find((hotel) => hotel.name.trim().toLowerCase() === name.toLowerCase());
     const id = known ? known.id : `manual:${name.toLowerCase()}`;
     const zone = known?.zone ?? operationalZoneFromText(name);
+    const coords = known && known.lat != null && known.lng != null ? { lat: known.lat, lng: known.lng } : {};
     if (loads.some((load) => load.id === id && !load.manual)) {
       setMessage({ text: `${known?.name ?? name} è già tra gli hotel prenotati: scrivi gli imbarcati nella sua riga.`, ok: false });
       return;
     }
-    setBoarded((current) => [...current.filter((entry) => entry.loadId !== id), { loadId: id, label: known?.name ?? name, zone, boarded: pax }]);
+    setBoarded((current) => [...current.filter((entry) => entry.loadId !== id), { loadId: id, label: known?.name ?? name, zone, boarded: pax, ...coords }]);
     setNewHotel({ name: "", pax: "" });
     setDirty(true);
   }
@@ -158,10 +161,38 @@ export default function SmistamentoPage() {
     setDirty(true);
   }
 
-  function propose() {
+  async function loadRoadTimes(): Promise<{ times: RoadTimes | null; note: string }> {
+    if (!event) return { times: null, note: "" };
+    const points = loads.filter((l) => l.pax > 0 && l.lat != null && l.lng != null).map((l) => ({ id: l.id, lat: l.lat as number, lng: l.lng as number }));
+    const cacheKey = `${event.key}|${points.map((p) => p.id).sort().join(",")}`;
+    if (roadTimes?.key === cacheKey) return roadTimes;
+    if (points.length < 2) {
+      const result = { key: cacheKey, times: null, note: "Percorsi stradali non usati: mancano le coordinate degli hotel (uso le zone)." };
+      setRoadTimes(result);
+      return result;
+    }
+    const token = await getToken();
+    const res = await fetch("/api/ops/smistamento-tutti/percorsi", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ port: event.port, points }),
+    }).catch(() => null);
+    const json = res ? await res.json().catch(() => ({})) : {};
+    const missing = loads.filter((l) => l.pax > 0 && (l.lat == null || l.lng == null)).map((l) => l.label);
+    const result = res?.ok
+      ? { key: cacheKey, times: { fromPort: json.fromPort ?? {}, between: json.between ?? {} } as RoadTimes,
+          note: `Percorsi stradali calcolati (OpenStreetMap)${missing.length ? `; senza coordinate: ${missing.join(", ")}` : ""}.` }
+      : { key: cacheKey, times: null, note: "Percorsi stradali non disponibili adesso: uso le zone." };
+    setRoadTimes(result);
+    return result;
+  }
+
+  async function propose() {
     if (team.length === 0) { setMessage({ text: "Scegli prima gli autisti che vanno al porto.", ok: false }); return; }
     if (splits.length > 0 && !window.confirm("Sostituire lo smistamento attuale con una nuova proposta?")) return;
-    const result = proposeDispatch(loads, team, { maxPortSeats, pairs: pairs.map((p) => [p.hotel_a, p.hotel_b] as [string, string]) });
+    setBusy(true);
+    const road = await loadRoadTimes();
+    setBusy(false);
+    const result = proposeDispatch(loads, team, { roadTimes: road.times, maxPortSeats, pairs: pairs.map((p) => [p.hotel_a, p.hotel_b] as [string, string]) });
     change(result.splits);
     const left = result.unassigned.reduce((sum, l) => sum + l.pax, 0);
     const bigNames = team.filter((d) => result.bigUsed.includes(d.id)).map((d) => d.name).join(", ");
@@ -169,7 +200,7 @@ export default function SmistamentoPage() {
       ? { text: `Proposta pronta, ma ${left} passeggeri non entrano: aggiungi un autista o aumenta i posti.`, ok: false }
       : bigNames
         ? { text: `Proposta pronta. I mezzi piccoli non bastavano: usato il mezzo grande di ${bigNames} (si ferma lontano dallo sbarco). Se puoi, aggiungi un mezzo da 25.`, ok: false }
-        : { text: "Proposta pronta: controlla e correggi, poi Salva.", ok: true });
+        : { text: `Proposta pronta: controlla e correggi, poi Salva. ${road.note}`, ok: true });
   }
 
   function updateSplit(index: number, patch: Partial<DispatchSplit>) {
@@ -379,7 +410,7 @@ export default function SmistamentoPage() {
           </SectionCard>
 
           <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
-            <button type="button" className={`${btn} bg-violet-600 text-white hover:bg-violet-700`} disabled={team.length === 0} onClick={propose}>Proponi smistamento</button>
+            <button type="button" className={`${btn} bg-violet-600 text-white hover:bg-violet-700`} disabled={team.length === 0 || busy} onClick={() => void propose()}>Proponi smistamento</button>
             <button type="button" className={`${btn} bg-blue-600 text-white hover:bg-blue-700`} disabled={busy || migrationMissing || !dirty} onClick={() => void save()}>Salva</button>
             <button type="button" className={`${btn} border border-slate-200 text-slate-700 hover:bg-slate-50`} disabled={splits.length === 0} onClick={() => void copyWhatsApp()}>Copia per WhatsApp</button>
             <button type="button" className={`${btn} border border-slate-200 text-slate-700 hover:bg-slate-50`} disabled={splits.length === 0} onClick={() => window.print()}>Stampa</button>
