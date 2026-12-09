@@ -126,3 +126,43 @@ describe("vehicleAtTime", () => {
     expect(vehicleAtTime([morning], "15:40")).toBeNull();
   });
 });
+
+describe("mezzi grandi solo in casi estremi", () => {
+  const drivers = [
+    { id: "mario", name: "Mario", capacity: 40 }, { id: "leo", name: "Leo", capacity: 26 },
+    { id: "cristian", name: "Cristian", capacity: 25 }, { id: "ilaria", name: "Ilaria", capacity: 25 },
+  ];
+  it("con abbastanza posti nei piccoli il 404 non si usa", () => {
+    const r = proposeDispatch([{ id: "p", label: "President", pax: 48 }], drivers, { maxPortSeats: 26 });
+    expect(r.bigUsed).toEqual([]);
+    expect(r.splits.some((s) => s.driverId === "mario")).toBe(false);
+    expect(r.splits.reduce((sum, s) => sum + s.pax, 0)).toBe(48);
+  });
+  it("se i piccoli non bastano, il resto va sul grande e viene segnalato", () => {
+    const r = proposeDispatch([{ id: "p", label: "President", pax: 90 }], drivers, { maxPortSeats: 26 });
+    expect(r.bigUsed).toEqual(["mario"]);
+    expect(r.splits.find((s) => s.driverId === "mario")?.pax).toBe(14);
+    expect(r.unassigned).toEqual([]);
+  });
+});
+
+describe("18/10 con i mezzi della Disponibilità (404 incluso)", () => {
+  it("il 404 prende un hotel intero e gli hotel piccoli non vengono spezzati", () => {
+    const drivers = [["mario", 40], ["leo", 26], ["cristian", 25], ["ilaria", 25], ["jamal", 14], ["andy", 14], ["alberto", 16]]
+      .map(([id, c]) => ({ id: id as string, name: id as string, capacity: c as number }));
+    const loads = [
+      { id: "colella", label: "Colella", pax: 46, zone: "Forio" }, { id: "president", label: "President", pax: 48, zone: "Ischia Porto" },
+      { id: "svizzera", label: "V. Svizzera", pax: 12, zone: "Lacco Ameno" }, { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cristallo", label: "Cristallo", pax: 4, zone: "Casamicciola" }, { id: "cmagno", label: "C. Magno", pax: 2, zone: "Lacco Ameno" },
+      { id: "rf", label: "Re Ferdinando", pax: 4, zone: null },
+    ];
+    const r = proposeDispatch(loads, drivers, { maxPortSeats: 26 });
+    expect(r.unassigned).toEqual([]);
+    expect(r.bigUsed).toEqual(["mario"]);
+    const mario = r.splits.filter((s) => s.driverId === "mario");
+    expect(mario).toHaveLength(1); // un hotel intero sul 404
+    for (const small of ["svizzera", "lavilla", "cristallo", "cmagno", "rf"]) {
+      expect(r.splits.filter((s) => s.loadId === small)).toHaveLength(1);
+    }
+  });
+});
