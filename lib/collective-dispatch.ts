@@ -35,6 +35,15 @@ export function passesThrough(driverZone: string | null | undefined, loadZone: s
   });
 }
 
+/** Nome hotel per confronti: minuscolo, senza accenti, "hotel"/"terme" e punteggiatura. */
+export function hotelKey(name: string): string {
+  return name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/\b(hotel|terme|grand|albergo)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Coppia di "hotel vicini" indicata da Mario (chiavi da hotelKey). */
+export type HotelPair = [string, string];
+
 /** Posti usati quando un autista non ha la capienza indicata. */
 export const DEFAULT_SEATS = 8;
 
@@ -57,7 +66,7 @@ export function seatsOf(driver: DispatchDriver): number {
 export function proposeDispatch(
   loads: DispatchLoad[],
   drivers: DispatchDriver[],
-  options: { maxPortSeats?: number | null } = {},
+  options: { maxPortSeats?: number | null; pairs?: HotelPair[] } = {},
 ): { splits: DispatchSplit[]; unassigned: DispatchLoad[]; bigUsed: string[] } {
   // Regola di Mario: i mezzi grandi (404 da 40, bus da 50) si fermano lontano
   // dallo sbarco e si usano solo in casi estremi. Prima si smista con i mezzi
@@ -72,7 +81,7 @@ export function proposeDispatch(
       const smallSeats = small.reduce((sum, driver) => sum + seatsOf(driver), 0);
       const need = totalPax - smallSeats;
       if (need <= 0) {
-        const only = fillDispatch(active, small);
+        const only = fillDispatch(active, small, options.pairs);
         if (only.unassigned.length === 0) return { ...only, bigUsed: [] };
       }
       // I piccoli non bastano: al mezzo grande va un hotel intero. Si provano
@@ -95,12 +104,12 @@ export function proposeDispatch(
       }
       const attempt = (chosen: DispatchLoad[]) => {
         const chosenIds = new Set(chosen.map((load) => load.id));
-        const onBig = fillDispatch(chosen, big);
-        const onSmall = fillDispatch(active.filter((load) => !chosenIds.has(load.id)), small);
+        const onBig = fillDispatch(chosen, big, options.pairs);
+        const onSmall = fillDispatch(active.filter((load) => !chosenIds.has(load.id)), small, options.pairs);
         const used = new Map<string, number>();
         for (const split of onBig.splits) used.set(split.driverId, (used.get(split.driverId) ?? 0) + split.pax);
         const leftoverBig = big.map((driver) => ({ ...driver, capacity: seatsOf(driver) - (used.get(driver.id) ?? 0) })).filter((driver) => driver.capacity > 0);
-        const rest = fillDispatch([...onSmall.unassigned, ...onBig.unassigned], leftoverBig);
+        const rest = fillDispatch([...onSmall.unassigned, ...onBig.unassigned], leftoverBig, options.pairs);
         const all = [...onBig.splits, ...onSmall.splits, ...rest.splits];
         const pieces = all.length - new Set(all.map((split) => split.loadId)).size;
         const unassignedPax = rest.unassigned.reduce((sum, load) => sum + load.pax, 0);
@@ -115,10 +124,16 @@ export function proposeDispatch(
       return { splits, unassigned: rest.unassigned, bigUsed: [...new Set(splits.filter((split) => bigIds.has(split.driverId)).map((split) => split.driverId))] };
     }
   }
-  return { ...fillDispatch(loads, drivers), bigUsed: [] };
+  return { ...fillDispatch(loads, drivers, options.pairs), bigUsed: [] };
 }
 
-function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
+function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[], pairs: HotelPair[] = []): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
+  const partners = new Map<string, Set<string>>();
+  for (const [a, b] of pairs) {
+    partners.set(a, (partners.get(a) ?? new Set<string>()).add(b));
+    partners.set(b, (partners.get(b) ?? new Set<string>()).add(a));
+  }
+  const hotelsByDriver = new Map<string, Set<string>>();
   const free = new Map(drivers.map((driver) => [driver.id, seatsOf(driver)]));
   const zonesByDriver = new Map<string, Set<string>>();
   const used = new Set<string>();
@@ -133,7 +148,8 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
     const key = zoneKey(load);
     if (key) pendingByZone.set(key, (pendingByZone.get(key) ?? 0) + load.pax);
   }
-  for (const load of sorted) {
+  for (const [index, load] of sorted.entries()) {
+    const pendingLoads = sorted.slice(index + 1);
     let remaining = load.pax;
     while (remaining > 0) {
       const candidates = drivers.filter((driver) => (free.get(driver.id) ?? 0) > 0);
@@ -147,10 +163,16 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
       const zone = zoneKey(load);
       const sameZone = zone ? fitting.filter((driver) => zonesByDriver.get(driver.id)?.has(zone)) : [];
       const onRoute = zone ? fitting.filter((driver) => [...(zonesByDriver.get(driver.id) ?? [])].some((z) => passesThrough(z, zone))) : [];
+      // Hotel vicini di Mario: prima di tutto chi porta già un hotel abbinato.
+      const myPartners = partners.get(hotelKey(load.label));
+      const paired = myPartners ? fitting.filter((driver) => [...(hotelsByDriver.get(driver.id) ?? [])].some((h) => myPartners.has(h))) : [];
+      // Se un abbinato arriva dopo, il primo dei due va su un mezzo che ha posto per entrambi.
+      const pendingPartnerPax = myPartners ? pendingLoads.filter((other) => other.id !== load.id && myPartners.has(hotelKey(other.label))).reduce((sum, other) => sum + other.pax, 0) : 0;
       const empty = fitting.filter((driver) => !used.has(driver.id));
       const zoneDemand = zone ? pendingByZone.get(zone) ?? remaining : remaining;
       const emptyForZone = empty.filter((driver) => (free.get(driver.id) ?? 0) >= zoneDemand);
-      const chosen = bestFit(sameZone) ?? bestFit(onRoute) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
+      const emptyForPair = pendingPartnerPax > 0 ? empty.filter((driver) => (free.get(driver.id) ?? 0) >= remaining + pendingPartnerPax) : [];
+      const chosen = bestFit(paired) ?? bestFit(emptyForPair) ?? bestFit(sameZone) ?? bestFit(onRoute) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
         ?? [...candidates].sort((a, b) => (free.get(b.id) ?? 0) - (free.get(a.id) ?? 0))[0];
       const take = Math.min(remaining, free.get(chosen.id) ?? 0);
       const existing = splits.find((split) => split.driverId === chosen.id && split.loadId === load.id);
@@ -158,6 +180,7 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
       else splits.push({ driverId: chosen.id, loadId: load.id, loadLabel: load.label, pax: take });
       free.set(chosen.id, (free.get(chosen.id) ?? 0) - take);
       used.add(chosen.id);
+      hotelsByDriver.set(chosen.id, (hotelsByDriver.get(chosen.id) ?? new Set<string>()).add(hotelKey(load.label)));
       if (zone) zonesByDriver.set(chosen.id, (zonesByDriver.get(chosen.id) ?? new Set<string>()).add(zone));
       remaining -= take;
     }

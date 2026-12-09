@@ -5,7 +5,7 @@ import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import { operationalZoneFromText } from "@/lib/operational-zone";
 import {
-  DEFAULT_SEATS, boardingDifferences, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
+  DEFAULT_SEATS, boardingDifferences, hotelKey, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
   type BoardedEntry, type DayVehicle, type DispatchDriver, type DispatchLoad, type DispatchSplit,
 } from "@/lib/collective-dispatch";
 
@@ -45,6 +45,10 @@ export default function SmistamentoPage() {
   const [maxPortSeats, setMaxPortSeats] = useState(26);
   const [hotelRegistry, setHotelRegistry] = useState<Array<{ id: string; name: string; zone: string | null }>>([]);
   const [newHotel, setNewHotel] = useState({ name: "", pax: "" });
+  // Hotel vicini indicati da Mario (es. Carlo Magno ↔ La Villa): stesso autista.
+  const [pairs, setPairs] = useState<Array<{ id: string; hotel_a: string; hotel_b: string; label_a: string; label_b: string }>>([]);
+  const [pairsMissing, setPairsMissing] = useState(false);
+  const [newPair, setNewPair] = useState({ a: "", b: "" });
 
   const load = useCallback(async (day: string) => {
     setLoading(true);
@@ -60,6 +64,8 @@ export default function SmistamentoPage() {
     setSaved(json.splits ?? []);
     setSavedBoarded(json.boarded ?? []);
     setHotelRegistry(json.hotels ?? []);
+    setPairs(json.pairs ?? []);
+    setPairsMissing(Boolean(json.pairs_missing));
     setMigrationMissing(Boolean(json.migration_missing));
     // Di default il primo arrivo con TUTTI attivo, altrimenti il più numeroso.
     const preferred = list.find((e) => e.tutti) ?? [...list].sort((a, b) => b.pax - a.pax)[0];
@@ -155,7 +161,7 @@ export default function SmistamentoPage() {
   function propose() {
     if (team.length === 0) { setMessage({ text: "Scegli prima gli autisti che vanno al porto.", ok: false }); return; }
     if (splits.length > 0 && !window.confirm("Sostituire lo smistamento attuale con una nuova proposta?")) return;
-    const result = proposeDispatch(loads, team, { maxPortSeats });
+    const result = proposeDispatch(loads, team, { maxPortSeats, pairs: pairs.map((p) => [p.hotel_a, p.hotel_b] as [string, string]) });
     change(result.splits);
     const left = result.unassigned.reduce((sum, l) => sum + l.pax, 0);
     const bigNames = team.filter((d) => result.bigUsed.includes(d.id)).map((d) => d.name).join(", ");
@@ -200,6 +206,30 @@ export default function SmistamentoPage() {
     setSavedBoarded((current) => [...current.filter((r) => r.event_key !== event.key),
       ...boarded.map((entry) => ({ event_key: event.key, load_id: entry.loadId, load_label: entry.label, zone: entry.zone ?? null, boarded: entry.boarded }))]);
     setMessage({ text: "Smistamento salvato.", ok: true });
+  }
+
+  async function pairAction(body: Record<string, unknown>) {
+    const token = await getToken();
+    const res = await fetch("/api/ops/smistamento-tutti", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { setMessage({ text: json.error ?? "Operazione non riuscita.", ok: false }); return null; }
+    return json;
+  }
+
+  async function addPair() {
+    if (!newPair.a.trim() || !newPair.b.trim()) { setMessage({ text: "Scegli i due hotel vicini.", ok: false }); return; }
+    const json = await pairAction({ action: "pair_add", a: newPair.a.trim(), b: newPair.b.trim() });
+    if (!json?.pair) return;
+    setPairs((current) => [...current.filter((p) => p.id !== json.pair.id), json.pair]);
+    setNewPair({ a: "", b: "" });
+    setMessage({ text: `Abbinati: ${json.pair.label_a} ↔ ${json.pair.label_b}. Premi Proponi smistamento per applicarlo.`, ok: true });
+  }
+
+  async function removePair(id: string) {
+    if (!(await pairAction({ action: "pair_remove", id }))) return;
+    setPairs((current) => current.filter((p) => p.id !== id));
   }
 
   async function copyWhatsApp() {
@@ -328,6 +358,25 @@ export default function SmistamentoPage() {
               ) : null}
             </SectionCard>
           </div>
+
+          <SectionCard title="Hotel vicini (stesso autista)" className="mb-4 print:hidden">
+            <p className="mb-2 text-xs text-slate-500">Coppie di hotel collegati da una strada che conviene far portare allo stesso autista (es. Carlo Magno ↔ La Villa). Valgono per tutti gli smistamenti.</p>
+            {pairsMissing ? <p className="mb-2 text-xs text-amber-800">Per salvare le coppie va applicata la migrazione 0320.</p> : null}
+            <div className="mb-2 flex flex-wrap gap-2">
+              {pairs.length === 0 ? <span className="text-xs text-slate-400">Nessuna coppia.</span> : pairs.map((p) => (
+                <span key={p.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${loads.some((l) => hotelKey(l.label) === p.hotel_a) && loads.some((l) => hotelKey(l.label) === p.hotel_b) ? "border-violet-300 bg-violet-50 text-violet-800" : "border-slate-200 text-slate-600"}`}>
+                  {p.label_a} ↔ {p.label_b}
+                  <button type="button" aria-label="Togli coppia" className="text-slate-400 hover:text-red-600" onClick={() => void removePair(p.id)}>✕</button>
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-end gap-2 text-xs">
+              <input list="smistamento-hotel-list" className="input-saas w-56" placeholder="Primo hotel" value={newPair.a} onChange={(e) => setNewPair((p) => ({ ...p, a: e.target.value }))} />
+              <span className="pb-2">↔</span>
+              <input list="smistamento-hotel-list" className="input-saas w-56" placeholder="Secondo hotel" value={newPair.b} onChange={(e) => setNewPair((p) => ({ ...p, b: e.target.value }))} />
+              <button type="button" className="rounded-lg border border-violet-200 px-3 py-2 font-semibold text-violet-700 hover:bg-violet-50" disabled={pairsMissing} onClick={() => void addPair()}>+ Abbina</button>
+            </div>
+          </SectionCard>
 
           <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
             <button type="button" className={`${btn} bg-violet-600 text-white hover:bg-violet-700`} disabled={team.length === 0} onClick={propose}>Proponi smistamento</button>

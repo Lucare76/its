@@ -194,3 +194,29 @@ describe("percorso", () => {
     expect(r.unassigned).toEqual([]);
   });
 });
+
+import { hotelKey } from "@/lib/collective-dispatch";
+
+describe("hotel vicini (abbinamenti di Mario)", () => {
+  const loads = [
+    { id: "svizzera", label: "Hotel Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+    { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+    { id: "cmagno", label: "Hotel Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+  ];
+  const drivers = [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }];
+  it("hotelKey ignora 'hotel', 'terme', accenti e maiuscole", () => {
+    expect(hotelKey("HOTEL TERME Carlo Magno")).toBe("carlo magno");
+    expect(hotelKey("La Villa")).toBe("la villa");
+  });
+  it("senza abbinamento Carlo Magno va con la Svizzera (stessa zona)", () => {
+    const r = proposeDispatch(loads, drivers);
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("svizzera"));
+  });
+  it("con l'abbinamento Carlo Magno ↔ La Villa vanno insieme", () => {
+    const r = proposeDispatch(loads, drivers, { pairs: [[hotelKey("Carlo Magno"), hotelKey("La Villa")]] });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("lavilla"));
+    expect(who("svizzera")).not.toBe(who("lavilla"));
+  });
+});
