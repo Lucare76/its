@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
   const db = auth.admin as unknown as SupabaseClient;
 
   const since = new Date(Date.parse(`${date.data}T00:00:00Z`) - 30 * 86_400_000).toISOString();
-  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes] = await Promise.all([
+  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes, boardedRes] = await Promise.all([
     db.from("services")
       .select("id, direction, status, time, pax, vessel, meeting_point, origin_place_type, origin_place_id, hotel_id, destination_place_id, orario_barca, ferry_details")
       .eq("tenant_id", tenantId).eq("date", date.data).eq("direction", "arrival").neq("status", "cancelled").neq("is_draft", true).limit(3000),
@@ -62,6 +62,8 @@ export async function GET(request: NextRequest) {
     // Mezzo guidato più spesso negli ultimi 30 giorni.
     db.from("assignments").select("driver_user_id, vehicle_label").eq("tenant_id", tenantId).gte("created_at", since).limit(5000),
     db.from("vehicles").select("label, capacity").eq("tenant_id", tenantId).eq("active", true),
+    db.from("collective_dispatch_boarded").select("event_key, load_id, load_label, zone, boarded")
+      .eq("tenant_id", tenantId).eq("date", date.data),
   ]);
   const error = servicesRes.error ?? hotelsRes.error ?? configsRes.error;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -102,10 +104,13 @@ export async function GET(request: NextRequest) {
     })
     .sort((a, b) => a.name.localeCompare(b.name, "it"));
 
+  const boardedMissing = Boolean(boardedRes.error && MISSING_TABLE.has(boardedRes.error.code ?? ""));
+  if (boardedRes.error && !boardedMissing) return NextResponse.json({ error: boardedRes.error.message }, { status: 500 });
   return NextResponse.json({
     events, drivers,
     splits: splitsRes.error ? [] : splitsRes.data ?? [],
-    migration_missing: Boolean(splitsRes.error),
+    boarded: boardedRes.error ? [] : boardedRes.data ?? [],
+    migration_missing: Boolean(splitsRes.error) || boardedMissing,
   });
 }
 
@@ -117,10 +122,18 @@ const rowSchema = z.object({
   load_label: z.string().trim().min(1).max(200),
   pax: z.number().int().min(1).max(500),
 });
+const boardedSchema = z.object({
+  load_id: z.string().min(1).max(200),
+  load_label: z.string().trim().min(1).max(200),
+  zone: z.string().trim().max(120).nullable().optional().transform((v) => v || null),
+  boarded: z.number().int().min(0).max(500),
+});
 const putSchema = z.object({
   date: z.string().date(),
   event_key: z.string().min(1).max(500),
   rows: z.array(rowSchema).max(300),
+  // Imbarcati per hotel (solo quelli inseriti o diversi dal prenotato).
+  boarded: z.array(boardedSchema).max(200).optional(),
 });
 
 export async function PUT(request: NextRequest) {
@@ -128,7 +141,7 @@ export async function PUT(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const parsed = putSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Smistamento non valido: controlla autisti e passeggeri." }, { status: 400 });
-  const { date, event_key: eventKey, rows } = parsed.data;
+  const { date, event_key: eventKey, rows, boarded } = parsed.data;
   const tenantId = auth.membership.tenant_id;
   const db = auth.admin as unknown as SupabaseClient;
 
@@ -150,6 +163,20 @@ export async function PUT(request: NextRequest) {
       ...row, tenant_id: tenantId, date, event_key: eventKey, position, updated_by: auth.user.id,
     })));
     if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 });
+  }
+  if (boarded) {
+    const { error: boardedDelete } = await db.from("collective_dispatch_boarded").delete()
+      .eq("tenant_id", tenantId).eq("date", date).eq("event_key", eventKey);
+    if (boardedDelete) {
+      const missing = MISSING_TABLE.has(boardedDelete.code ?? "");
+      return NextResponse.json({ error: missing ? "Smistamento salvato, ma per gli imbarcati va applicata la migrazione 0319." : boardedDelete.message }, { status: missing ? 503 : 500 });
+    }
+    if (boarded.length > 0) {
+      const { error: boardedInsert } = await db.from("collective_dispatch_boarded").insert(boarded.map((entry) => ({
+        ...entry, tenant_id: tenantId, date, event_key: eventKey, updated_by: auth.user.id,
+      })));
+      if (boardedInsert) return NextResponse.json({ error: boardedInsert.message }, { status: 500 });
+    }
   }
   return NextResponse.json({ ok: true, saved: rows.length });
 }

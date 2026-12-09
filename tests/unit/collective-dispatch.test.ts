@@ -82,3 +82,32 @@ describe("checkDispatch e messaggio", () => {
     expect(who("referd")).not.toEqual(who("lavilla"));
   });
 });
+
+import { boardingDifferences, effectiveLoads } from "@/lib/collective-dispatch";
+
+describe("imbarcati", () => {
+  // 18/10: prenotati President 40 e Felix 17; imbarcati President 48, Felix 0, Re Ferdinando 4 non prenotato.
+  const booked = [{ id: "president", label: "President", pax: 40 }, { id: "felix", label: "Felix", pax: 17 }, { id: "colella", label: "Colella", pax: 46 }];
+  const boarded = [
+    { loadId: "president", label: "President", boarded: 48 },
+    { loadId: "felix", label: "Felix", boarded: 0 },
+    { loadId: "manual:re ferdinando", label: "Re Ferdinando", zone: "Ischia Porto", boarded: 4 },
+  ];
+  it("usa gli imbarcati, il prenotato dove non c'è numero, e gli hotel aggiunti a mano", () => {
+    const loads = effectiveLoads(booked, boarded);
+    expect(loads.map((l) => [l.id, l.pax, l.booked, l.manual])).toEqual([
+      ["president", 48, 40, false], ["felix", 0, 17, false], ["colella", 46, 46, false], ["manual:re ferdinando", 4, 0, true],
+    ]);
+  });
+  it("differenze solo informative", () => {
+    expect(boardingDifferences(effectiveLoads(booked, boarded))).toEqual([
+      "President: 48 imbarcati su 40 prenotati",
+      "Felix: 0 imbarcati su 17 prenotati",
+      "Re Ferdinando: 4 imbarcati, non prenotati su questa nave",
+    ]);
+  });
+  it("la proposta ignora gli hotel con 0 imbarcati", () => {
+    const { splits } = proposeDispatch(effectiveLoads(booked, boarded), [{ id: "a", name: "A", capacity: 60 }, { id: "b", name: "B", capacity: 60 }]);
+    expect(splits.some((s) => s.loadId === "felix")).toBe(false);
+  });
+});

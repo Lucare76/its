@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import {
-  DEFAULT_SEATS, checkDispatch, dispatchMessage, proposeDispatch, seatsOf,
-  type DispatchDriver, type DispatchLoad, type DispatchSplit,
+  DEFAULT_SEATS, boardingDifferences, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf,
+  type BoardedEntry, type DispatchDriver, type DispatchLoad, type DispatchSplit,
 } from "@/lib/collective-dispatch";
 
 type EventRow = { key: string; time: string; company: string; port: string; ferry_time: string; pax: number; tutti: boolean; loads: DispatchLoad[] };
 type DriverRow = { id: string; name: string; capacity: number | null; capacity_source?: string | null };
+type SavedBoarded = { event_key: string; load_id: string; load_label: string; zone: string | null; boarded: number };
 type SavedSplit = { event_key: string; driver_profile_id: string; driver_name: string; capacity: number | null; load_id: string; load_label: string; pax: number };
 
 function todayIso() {
@@ -23,6 +24,9 @@ export default function SmistamentoPage() {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [allDrivers, setAllDrivers] = useState<DriverRow[]>([]);
   const [saved, setSaved] = useState<SavedSplit[]>([]);
+  const [savedBoarded, setSavedBoarded] = useState<SavedBoarded[]>([]);
+  // Imbarcati verificati dalle assistenti di porto, per hotel (vuoto = prenotati).
+  const [boarded, setBoarded] = useState<BoardedEntry[]>([]);
   const [eventKey, setEventKey] = useState("");
   // Autisti che partecipano allo smistamento, con i posti del mezzo di oggi.
   const [team, setTeam] = useState<DispatchDriver[]>([]);
@@ -45,6 +49,7 @@ export default function SmistamentoPage() {
     setEvents(list);
     setAllDrivers(json.drivers ?? []);
     setSaved(json.splits ?? []);
+    setSavedBoarded(json.boarded ?? []);
     setMigrationMissing(Boolean(json.migration_missing));
     // Di default il primo arrivo con TUTTI attivo, altrimenti il più numeroso.
     const preferred = list.find((e) => e.tutti) ?? [...list].sort((a, b) => b.pax - a.pax)[0];
@@ -66,29 +71,46 @@ export default function SmistamentoPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- ripristino stato salvato per l'arrivo scelto
     setTeam([...members.values()]);
     setSplits(rows.map((row) => ({ driverId: row.driver_profile_id, loadId: row.load_id, loadLabel: row.load_label, pax: row.pax })));
+    setBoarded(savedBoarded.filter((row) => row.event_key === eventKey)
+      .map((row) => ({ loadId: row.load_id, label: row.load_label, zone: row.zone, boarded: row.boarded })));
     setDirty(false);
-  }, [eventKey, saved]);
+  }, [eventKey, saved, savedBoarded]);
 
-  const loads = useMemo(() => event?.loads ?? [], [event]);
+  // Si smista sugli imbarcati; senza numero inserito valgono i prenotati.
+  const loads = useMemo(() => effectiveLoads(event?.loads ?? [], boarded), [event, boarded]);
   const check = useMemo(() => checkDispatch(loads, team, splits), [loads, team, splits]);
   const teamSeats = team.reduce((sum, driver) => sum + seatsOf(driver), 0);
-  // Differenze tra smistamento e prenotazioni nel gestionale: vanno corrette
-  // anche lì, altrimenti la prossima proposta riparte da numeri sbagliati.
-  const differences = useMemo(() => {
-    const lines: string[] = [];
-    for (const l of loads) {
-      const left = check.remainingByLoad.get(l.id) ?? l.pax;
-      if (left < 0) lines.push(`${l.label}: smistati ${l.pax - left}, nel gestionale ${l.pax}`);
-    }
-    const manual = new Map<string, number>();
-    for (const sp of splits) if (sp.loadId.startsWith("manual:") && sp.pax > 0) manual.set(sp.loadLabel, (manual.get(sp.loadLabel) ?? 0) + sp.pax);
-    for (const [label, pax] of manual) lines.push(`${label}: ${pax} pax non presenti tra gli arrivi di questa nave`);
-    if (splits.length > 0) for (const l of loads) {
-      const left = check.remainingByLoad.get(l.id) ?? l.pax;
-      if (left === l.pax) lines.push(`${l.label}: ${l.pax} pax nel gestionale, nessuno smistato`);
-    }
-    return lines;
-  }, [loads, splits, check]);
+  const boardedTotal = loads.reduce((sum, l) => sum + l.pax, 0);
+  // Imbarcati diversi dai prenotati: è normale (no-show, cambi all'ultimo),
+  // si mostra solo per informazione, le prenotazioni non vanno toccate.
+  const differences = useMemo(() => boardingDifferences(loads), [loads]);
+
+  function setBoardedFor(load: { id: string; label: string; zone?: string | null; booked: number }, value: string) {
+    const n = value.trim() === "" ? null : Math.max(0, Math.min(500, Math.trunc(Number(value) || 0)));
+    setBoarded((current) => {
+      const rest = current.filter((entry) => entry.loadId !== load.id);
+      // Vuoto su un hotel prenotato = torna ai prenotati.
+      if (n === null && load.booked > 0) return rest;
+      return [...rest, { loadId: load.id, label: load.label, zone: load.zone ?? null, boarded: n ?? 0 }];
+    });
+    setDirty(true);
+  }
+
+  function addManualHotel() {
+    const name = window.prompt("Hotel imbarcato ma non prenotato su questa nave:")?.trim();
+    if (!name) return;
+    const pax = Number(window.prompt(`Passeggeri imbarcati per ${name}:`) ?? "");
+    if (!Number.isInteger(pax) || pax <= 0) return;
+    const id = `manual:${name.toLowerCase()}`;
+    setBoarded((current) => [...current.filter((entry) => entry.loadId !== id), { loadId: id, label: name, zone: null, boarded: pax }]);
+    setDirty(true);
+  }
+
+  function removeManualHotel(id: string) {
+    setBoarded((current) => current.filter((entry) => entry.loadId !== id));
+    setSplits((current) => current.filter((split) => split.loadId !== id));
+    setDirty(true);
+  }
 
   function change(next: DispatchSplit[]) { setSplits(next); setDirty(true); setMessage(null); }
 
@@ -140,13 +162,18 @@ export default function SmistamentoPage() {
     });
     const res = await fetch("/api/ops/smistamento-tutti", {
       method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ date, event_key: event.key, rows }),
+      body: JSON.stringify({
+        date, event_key: event.key, rows,
+        boarded: boarded.map((entry) => ({ load_id: entry.loadId, load_label: entry.label, zone: entry.zone ?? null, boarded: entry.boarded })),
+      }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) { setMessage({ text: json.error ?? "Salvataggio non riuscito.", ok: false }); return; }
     setSaved((current) => [...current.filter((r) => r.event_key !== event.key),
       ...rows.map((r) => ({ ...r, event_key: event.key }))]);
+    setSavedBoarded((current) => [...current.filter((r) => r.event_key !== event.key),
+      ...boarded.map((entry) => ({ event_key: event.key, load_id: entry.loadId, load_label: entry.label, zone: entry.zone ?? null, boarded: entry.boarded }))]);
     setMessage({ text: "Smistamento salvato.", ok: true });
   }
 
@@ -190,23 +217,45 @@ export default function SmistamentoPage() {
       {loading ? <p className="text-sm text-slate-500">Caricamento…</p> : !event ? null : (
         <>
           <div className="mb-4 grid gap-4 lg:grid-cols-2 print:hidden">
-            <SectionCard title={`Hotel (${event.pax} pax)`}>
-              <ul className="divide-y divide-slate-100 text-sm">
-                {loads.map((l) => {
-                  const left = check.remainingByLoad.get(l.id) ?? l.pax;
-                  return (
-                    <li key={l.id} className="flex items-center justify-between py-1.5">
-                      <span><span className="font-semibold text-slate-800">{l.label}</span>{l.zone ? <span className="ml-2 text-xs text-slate-500">{l.zone}</span> : null}</span>
-                      <span className="flex items-center gap-2">
-                        <span className="text-slate-500">{l.pax} pax</span>
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${left === 0 ? "bg-emerald-100 text-emerald-800" : left > 0 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>
-                          {left === 0 ? "assegnato" : left > 0 ? `${left} da assegnare` : `${-left} in più`}
-                        </span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+            <SectionCard title={`Hotel · ${boardedTotal} imbarcati su ${event.pax} prenotati`}>
+              <p className="mb-2 text-xs text-slate-500">Scrivi gli imbarcati verificati dalle assistenti di porto. Vuoto = vale il prenotato. Le prenotazioni non cambiano.</p>
+              <table className="w-full table-auto text-sm">
+                <thead><tr className="text-left text-xs text-slate-500">
+                  <th className="pb-1 font-medium">Hotel</th><th className="pb-1 text-right font-medium">Prenotati</th>
+                  <th className="pb-1 text-right font-medium">Imbarcati</th><th className="pb-1 text-right font-medium">Stato</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loads.map((l) => {
+                    const left = check.remainingByLoad.get(l.id) ?? l.pax;
+                    const typed = boarded.find((entry) => entry.loadId === l.id);
+                    return (
+                      <tr key={l.id}>
+                        <td className="py-1.5 pr-2">
+                          <span className="font-semibold text-slate-800">{l.label}</span>
+                          {l.zone ? <span className="ml-2 text-xs text-slate-500">{l.zone}</span> : null}
+                          {l.manual ? (
+                            <button type="button" className="ml-2 text-xs text-slate-400 hover:text-red-600" aria-label={`Togli ${l.label}`} onClick={() => removeManualHotel(l.id)}>✕</button>
+                          ) : null}
+                        </td>
+                        <td className="py-1.5 text-right text-slate-500">{l.manual ? "—" : l.booked}</td>
+                        <td className="py-1.5 text-right">
+                          <input type="number" min="0" max="500" aria-label={`Imbarcati ${l.label}`}
+                            className={`w-16 rounded border px-1 py-0.5 text-right font-bold ${typed && typed.boarded !== l.booked ? "border-amber-400 bg-amber-50" : "border-slate-200"}`}
+                            value={typed ? typed.boarded : ""} placeholder={String(l.booked)} onChange={(e) => setBoardedFor(l, e.target.value)} />
+                        </td>
+                        <td className="py-1.5 text-right">
+                          {l.pax === 0 ? <span className="text-xs text-slate-400">nessuno</span> : (
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${left === 0 ? "bg-emerald-100 text-emerald-800" : left > 0 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>
+                              {left === 0 ? "assegnato" : left > 0 ? `${left} da assegnare` : `${-left} in più`}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <button type="button" className="mt-2 text-xs font-semibold text-blue-700 hover:underline" onClick={addManualHotel}>+ Hotel imbarcato non prenotato</button>
             </SectionCard>
             <SectionCard title={`Autisti al porto (${team.length} · ${teamSeats} posti)`}>
               <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. I posti proposti vengono dall&apos;ultimo smistamento, dalla scheda autista o dal mezzo guidato più spesso; altrimenti {DEFAULT_SEATS}.</p>
@@ -227,8 +276,8 @@ export default function SmistamentoPage() {
                   );
                 })}
               </div>
-              {teamSeats < event.pax && team.length > 0 ? (
-                <p className="mt-2 text-xs font-semibold text-red-700">Posti insufficienti: {teamSeats} posti per {event.pax} passeggeri.</p>
+              {teamSeats < boardedTotal && team.length > 0 ? (
+                <p className="mt-2 text-xs font-semibold text-red-700">Posti insufficienti: {teamSeats} posti per {boardedTotal} imbarcati.</p>
               ) : null}
             </SectionCard>
           </div>
@@ -245,8 +294,8 @@ export default function SmistamentoPage() {
           </div>
 
           {differences.length > 0 ? (
-            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden">
-              <p className="font-semibold">Smistamento diverso dalle prenotazioni: aggiorna i servizi nel gestionale.</p>
+            <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 print:hidden">
+              <p className="font-semibold">Imbarcati diversi dai prenotati (solo informativo)</p>
               <ul className="mt-1 list-disc pl-5">{differences.map((line) => <li key={line}>{line}</li>)}</ul>
             </div>
           ) : null}
@@ -265,17 +314,9 @@ export default function SmistamentoPage() {
                     {splits.map((split, index) => split.driverId !== driver.id ? null : (
                       <li key={index} className="flex items-center gap-2 px-2 py-1.5">
                         <select className="min-w-0 flex-1 rounded border border-slate-200 px-1 py-1 text-sm font-semibold uppercase print:border-0 print:appearance-none" value={split.loadId}
-                          onChange={(e) => {
-                            if (e.target.value === "__other__") {
-                              const name = window.prompt("Nome dell'hotel non presente tra gli arrivi:")?.trim();
-                              if (name) updateSplit(index, { loadId: `manual:${name.toLowerCase()}`, loadLabel: name });
-                              return;
-                            }
-                            const l = loads.find((x) => x.id === e.target.value); if (l) updateSplit(index, { loadId: l.id, loadLabel: l.label });
-                          }}>
+                          onChange={(e) => { const l = loads.find((x) => x.id === e.target.value); if (l) updateSplit(index, { loadId: l.id, loadLabel: l.label }); }}>
                           {loads.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-                          {split.loadId.startsWith("manual:") ? <option value={split.loadId}>{split.loadLabel} (a mano)</option> : null}
-                          <option value="__other__">Altro hotel…</option>
+                          {loads.some((l) => l.id === split.loadId) ? null : <option value={split.loadId}>{split.loadLabel}</option>}
                         </select>
                         <input type="number" min="1" max="500" className="w-14 rounded border border-slate-200 px-1 py-1 text-right text-sm font-bold print:border-0" value={split.pax}
                           onChange={(e) => updateSplit(index, { pax: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} />
