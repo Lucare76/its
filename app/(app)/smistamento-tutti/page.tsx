@@ -39,6 +39,9 @@ export default function SmistamentoPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [migrationMissing, setMigrationMissing] = useState(false);
+  // Mezzi oltre questi posti (404 da 40, bus da 50) si fermano lontano dallo
+  // sbarco: si usano solo se i piccoli non bastano.
+  const [maxPortSeats, setMaxPortSeats] = useState(26);
 
   const load = useCallback(async (day: string) => {
     setLoading(true);
@@ -138,12 +141,15 @@ export default function SmistamentoPage() {
   function propose() {
     if (team.length === 0) { setMessage({ text: "Scegli prima gli autisti che vanno al porto.", ok: false }); return; }
     if (splits.length > 0 && !window.confirm("Sostituire lo smistamento attuale con una nuova proposta?")) return;
-    const result = proposeDispatch(loads, team);
+    const result = proposeDispatch(loads, team, { maxPortSeats });
     change(result.splits);
     const left = result.unassigned.reduce((sum, l) => sum + l.pax, 0);
+    const bigNames = team.filter((d) => result.bigUsed.includes(d.id)).map((d) => d.name).join(", ");
     setMessage(left > 0
       ? { text: `Proposta pronta, ma ${left} passeggeri non entrano: aggiungi un autista o aumenta i posti.`, ok: false }
-      : { text: "Proposta pronta: controlla e correggi, poi Salva.", ok: true });
+      : bigNames
+        ? { text: `Proposta pronta. I mezzi piccoli non bastavano: usato il mezzo grande di ${bigNames} (si ferma lontano dallo sbarco). Se puoi, aggiungi un mezzo da 25.`, ok: false }
+        : { text: "Proposta pronta: controlla e correggi, poi Salva.", ok: true });
   }
 
   function updateSplit(index: number, patch: Partial<DispatchSplit>) {
@@ -284,6 +290,12 @@ export default function SmistamentoPage() {
                   );
                 })}
               </div>
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-600">
+                Mezzi grandi (solo casi estremi) oltre
+                <input type="number" min="1" max="120" className="w-14 rounded border border-slate-200 px-1 text-right"
+                  value={maxPortSeats} onChange={(e) => setMaxPortSeats(Math.max(1, Math.min(120, Math.trunc(Number(e.target.value) || 26))))} />
+                posti: si fermano lontano dallo sbarco e si riempiono per ultimi.
+              </label>
               {teamSeats < boardedTotal && team.length > 0 ? (
                 <p className="mt-2 text-xs font-semibold text-red-700">Posti insufficienti: {teamSeats} posti per {boardedTotal} imbarcati.</p>
               ) : null}
@@ -315,7 +327,9 @@ export default function SmistamentoPage() {
               return (
                 <div key={driver.id} className={`rounded-xl border bg-white ${over ? "border-red-300" : "border-slate-200"}`}>
                   <div className="flex items-center justify-between rounded-t-xl bg-yellow-300 px-3 py-1.5">
-                    <strong className="uppercase text-slate-900">{driver.name}</strong>
+                    <strong className="uppercase text-slate-900">{driver.name}
+                      {seatsOf(driver) > maxPortSeats ? <span className="ml-2 rounded bg-white/70 px-1 text-[10px] font-semibold normal-case text-amber-800">mezzo grande · lontano dallo sbarco</span> : null}
+                    </strong>
                     <span className={`text-xs font-bold ${over ? "text-red-700" : "text-slate-800"}`}>{total}/{seatsOf(driver)}</span>
                   </div>
                   <ul className="divide-y divide-slate-100">

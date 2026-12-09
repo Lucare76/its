@@ -27,7 +27,71 @@ export function seatsOf(driver: DispatchDriver): number {
  * Se nessun mezzo basta si riempie quello con più posti liberi e il resto
  * passa al successivo. Quello che non entra resta da assegnare.
  */
-export function proposeDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
+export function proposeDispatch(
+  loads: DispatchLoad[],
+  drivers: DispatchDriver[],
+  options: { maxPortSeats?: number | null } = {},
+): { splits: DispatchSplit[]; unassigned: DispatchLoad[]; bigUsed: string[] } {
+  // Regola di Mario: i mezzi grandi (404 da 40, bus da 50) si fermano lontano
+  // dallo sbarco e si usano solo in casi estremi. Prima si smista con i mezzi
+  // piccoli (i 25 posti, poi a scendere); solo quello che non entra va sui grandi.
+  const max = options.maxPortSeats ?? null;
+  if (max && max > 0) {
+    const small = drivers.filter((driver) => seatsOf(driver) <= max);
+    const big = drivers.filter((driver) => seatsOf(driver) > max);
+    if (small.length > 0 && big.length > 0) {
+      const active = loads.filter((load) => load.pax > 0);
+      const totalPax = active.reduce((sum, load) => sum + load.pax, 0);
+      const smallSeats = small.reduce((sum, driver) => sum + seatsOf(driver), 0);
+      const need = totalPax - smallSeats;
+      if (need <= 0) {
+        const only = fillDispatch(active, small);
+        if (only.unassigned.length === 0) return { ...only, bigUsed: [] };
+      }
+      // I piccoli non bastano: al mezzo grande va un hotel intero. Si provano
+      // i candidati (ogni hotel che copre la differenza ed entra nei grandi;
+      // in mancanza i più piccoli insieme) e si sceglie quello che lascia meno
+      // hotel spezzati sui piccoli; a parità, meno passeggeri sul grande.
+      const bigSeats = big.reduce((sum, driver) => sum + seatsOf(driver), 0);
+      const ascending = [...active].sort((a, b) => a.pax - b.pax);
+      const candidates: DispatchLoad[][] = ascending.filter((load) => load.pax >= need && load.pax <= bigSeats).map((load) => [load]);
+      if (candidates.length === 0) {
+        const group: DispatchLoad[] = [];
+        let sum = 0;
+        for (const load of ascending) {
+          if (sum >= need) break;
+          if (sum + load.pax > bigSeats) continue;
+          group.push(load);
+          sum += load.pax;
+        }
+        candidates.push(group);
+      }
+      const attempt = (chosen: DispatchLoad[]) => {
+        const chosenIds = new Set(chosen.map((load) => load.id));
+        const onBig = fillDispatch(chosen, big);
+        const onSmall = fillDispatch(active.filter((load) => !chosenIds.has(load.id)), small);
+        const used = new Map<string, number>();
+        for (const split of onBig.splits) used.set(split.driverId, (used.get(split.driverId) ?? 0) + split.pax);
+        const leftoverBig = big.map((driver) => ({ ...driver, capacity: seatsOf(driver) - (used.get(driver.id) ?? 0) })).filter((driver) => driver.capacity > 0);
+        const rest = fillDispatch([...onSmall.unassigned, ...onBig.unassigned], leftoverBig);
+        const all = [...onBig.splits, ...onSmall.splits, ...rest.splits];
+        const pieces = all.length - new Set(all.map((split) => split.loadId)).size;
+        const unassignedPax = rest.unassigned.reduce((sum, load) => sum + load.pax, 0);
+        const bigPax = chosen.reduce((sum, load) => sum + load.pax, 0);
+        return { onBig, onSmall, rest, score: [unassignedPax, pieces, bigPax] as const };
+      };
+      const results = candidates.map(attempt).sort((a, b) =>
+        a.score[0] - b.score[0] || a.score[1] - b.score[1] || a.score[2] - b.score[2]);
+      const { onBig, onSmall, rest } = results[0];
+      const splits = [...onBig.splits, ...onSmall.splits, ...rest.splits];
+      const bigIds = new Set(big.map((driver) => driver.id));
+      return { splits, unassigned: rest.unassigned, bigUsed: [...new Set(splits.filter((split) => bigIds.has(split.driverId)).map((split) => split.driverId))] };
+    }
+  }
+  return { ...fillDispatch(loads, drivers), bigUsed: [] };
+}
+
+function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
   const free = new Map(drivers.map((driver) => [driver.id, seatsOf(driver)]));
   const zonesByDriver = new Map<string, Set<string>>();
   const used = new Set<string>();
