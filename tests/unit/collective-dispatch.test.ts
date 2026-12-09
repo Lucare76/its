@@ -281,3 +281,15 @@ describe("hotel al porto (Re Ferdinando)", () => {
     expect(who("rf")).toBe("alberto");
   });
 });
+
+import { shortHotelName } from "@/lib/collective-dispatch";
+
+describe("shortHotelName", () => {
+  it("toglie Hotel / Terme / Grand come nel foglio di Mario", () => {
+    expect(shortHotelName("HOTEL TERME COLELLA")).toBe("COLELLA");
+    expect(shortHotelName("Grand Hotel delle Terme Re Ferdinando")).toBe("Re Ferdinando");
+    expect(shortHotelName("HOTEL VILLA SVIZZERA")).toBe("VILLA SVIZZERA");
+    expect(shortHotelName("LA VILLA")).toBe("LA VILLA");
+    expect(shortHotelName("Hotel")).toBe("Hotel");
+  });
+});
