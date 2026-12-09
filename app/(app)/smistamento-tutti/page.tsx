@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
+import { operationalZoneFromText } from "@/lib/operational-zone";
 import {
   DEFAULT_SEATS, boardingDifferences, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
   type BoardedEntry, type DayVehicle, type DispatchDriver, type DispatchLoad, type DispatchSplit,
@@ -42,6 +43,8 @@ export default function SmistamentoPage() {
   // Mezzi oltre questi posti (404 da 40, bus da 50) si fermano lontano dallo
   // sbarco: si usano solo se i piccoli non bastano.
   const [maxPortSeats, setMaxPortSeats] = useState(26);
+  const [hotelRegistry, setHotelRegistry] = useState<Array<{ id: string; name: string; zone: string | null }>>([]);
+  const [newHotel, setNewHotel] = useState({ name: "", pax: "" });
 
   const load = useCallback(async (day: string) => {
     setLoading(true);
@@ -56,6 +59,7 @@ export default function SmistamentoPage() {
     setAllDrivers(json.drivers ?? []);
     setSaved(json.splits ?? []);
     setSavedBoarded(json.boarded ?? []);
+    setHotelRegistry(json.hotels ?? []);
     setMigrationMissing(Boolean(json.migration_missing));
     // Di default il primo arrivo con TUTTI attivo, altrimenti il più numeroso.
     const preferred = list.find((e) => e.tutti) ?? [...list].sort((a, b) => b.pax - a.pax)[0];
@@ -83,7 +87,9 @@ export default function SmistamentoPage() {
   }, [eventKey, saved, savedBoarded]);
 
   // Si smista sugli imbarcati; senza numero inserito valgono i prenotati.
-  const loads = useMemo(() => effectiveLoads(event?.loads ?? [], boarded), [event, boarded]);
+  // Hotel senza zona in anagrafica (o aggiunti a mano prima): zona ricavata dal nome.
+  const loads = useMemo(() => effectiveLoads(event?.loads ?? [], boarded)
+    .map((load) => ({ ...load, zone: load.zone ?? operationalZoneFromText(load.label) })), [event, boarded]);
   const check = useMemo(() => checkDispatch(loads, team, splits), [loads, team, splits]);
   const teamSeats = team.reduce((sum, driver) => sum + seatsOf(driver), 0);
   const boardedTotal = loads.reduce((sum, l) => sum + l.pax, 0);
@@ -103,12 +109,20 @@ export default function SmistamentoPage() {
   }
 
   function addManualHotel() {
-    const name = window.prompt("Hotel imbarcato ma non prenotato su questa nave:")?.trim();
-    if (!name) return;
-    const pax = Number(window.prompt(`Passeggeri imbarcati per ${name}:`) ?? "");
-    if (!Number.isInteger(pax) || pax <= 0) return;
-    const id = `manual:${name.toLowerCase()}`;
-    setBoarded((current) => [...current.filter((entry) => entry.loadId !== id), { loadId: id, label: name, zone: null, boarded: pax }]);
+    const name = newHotel.name.trim();
+    const pax = Number(newHotel.pax);
+    if (!name) { setMessage({ text: "Scegli o scrivi il nome dell'hotel.", ok: false }); return; }
+    if (!Number.isInteger(pax) || pax <= 0) { setMessage({ text: "Scrivi quanti passeggeri si sono imbarcati per quell'hotel.", ok: false }); return; }
+    // Dall'anagrafica: stesso identificativo dei servizi e zona dell'hotel.
+    const known = hotelRegistry.find((hotel) => hotel.name.trim().toLowerCase() === name.toLowerCase());
+    const id = known ? known.id : `manual:${name.toLowerCase()}`;
+    const zone = known?.zone ?? operationalZoneFromText(name);
+    if (loads.some((load) => load.id === id && !load.manual)) {
+      setMessage({ text: `${known?.name ?? name} è già tra gli hotel prenotati: scrivi gli imbarcati nella sua riga.`, ok: false });
+      return;
+    }
+    setBoarded((current) => [...current.filter((entry) => entry.loadId !== id), { loadId: id, label: known?.name ?? name, zone, boarded: pax }]);
+    setNewHotel({ name: "", pax: "" });
     setDirty(true);
   }
 
@@ -266,7 +280,20 @@ export default function SmistamentoPage() {
                   })}
                 </tbody>
               </table>
-              <button type="button" className="mt-2 text-xs font-semibold text-blue-700 hover:underline" onClick={addManualHotel}>+ Hotel imbarcato non prenotato</button>
+              <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-2 text-xs">
+                <label className="min-w-[200px] flex-1 font-semibold text-slate-500">Hotel imbarcato non prenotato
+                  <input list="smistamento-hotel-list" className="input-saas mt-1 block w-full" placeholder="Cerca nell'anagrafica…"
+                    value={newHotel.name} onChange={(e) => setNewHotel((h) => ({ ...h, name: e.target.value }))} />
+                </label>
+                <datalist id="smistamento-hotel-list">
+                  {hotelRegistry.map((hotel) => <option key={hotel.id} value={hotel.name}>{hotel.zone ?? ""}</option>)}
+                </datalist>
+                <label className="font-semibold text-slate-500">Imbarcati
+                  <input type="number" min="1" max="500" className="input-saas mt-1 block w-20 text-right"
+                    value={newHotel.pax} onChange={(e) => setNewHotel((h) => ({ ...h, pax: e.target.value }))} />
+                </label>
+                <button type="button" className="rounded-lg border border-blue-200 px-3 py-2 font-semibold text-blue-700 hover:bg-blue-50" onClick={addManualHotel}>+ Aggiungi</button>
+              </div>
             </SectionCard>
             <SectionCard title={`Autisti al porto (${team.length} · ${teamSeats} posti)`}>
               <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. I posti vengono dal mezzo assegnato in Disponibilità all&apos;orario dell&apos;arrivo; se manca, dall&apos;ultimo smistamento, dalla scheda autista o dal mezzo guidato più spesso; altrimenti {DEFAULT_SEATS}. In grigio chi non è disponibile.</p>

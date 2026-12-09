@@ -10,6 +10,7 @@ import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { buildArrivalConvocations, type ConvocationArrival } from "@/lib/piano-arrival-convocations";
+import { operationalZoneFromText } from "@/lib/operational-zone";
 
 export const runtime = "nodejs";
 const ROLES = ["admin", "operator", "supervisor"];
@@ -131,6 +132,9 @@ export async function GET(request: NextRequest) {
   if (boardedRes.error && !boardedMissing) return NextResponse.json({ error: boardedRes.error.message }, { status: 500 });
   return NextResponse.json({
     events, drivers,
+    // Anagrafica hotel per aggiungere un hotel imbarcato non prenotato con la sua zona.
+    hotels: hotelRows.map((hotel) => ({ id: hotel.id, name: hotel.name, zone: hotel.zone?.trim() || operationalZoneFromText(hotel.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, "it")),
     splits: splitsRes.error ? [] : splitsRes.data ?? [],
     boarded: boardedRes.error ? [] : boardedRes.data ?? [],
     migration_missing: Boolean(splitsRes.error) || boardedMissing,

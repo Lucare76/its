@@ -166,3 +166,31 @@ describe("18/10 con i mezzi della Disponibilità (404 incluso)", () => {
     }
   });
 });
+
+import { passesThrough } from "@/lib/collective-dispatch";
+
+describe("percorso", () => {
+  it("chi va a Forio passa da Casamicciola e Lacco, non dal porto", () => {
+    expect(passesThrough("Forio", "Casamicciola")).toBe(true);
+    expect(passesThrough("Forio", "Lacco Ameno")).toBe(true);
+    expect(passesThrough("Lacco Ameno", "Forio")).toBe(false);
+    expect(passesThrough("Forio", "Ischia Porto")).toBe(false);
+    expect(passesThrough("Barano", "Casamicciola")).toBe(false);
+  });
+  it("18/10 con Mario su un 25 posti: Cristallo con il Colella di Ilaria, Re Ferdinando su un mezzo a parte", () => {
+    const loads = [
+      { id: "colella", label: "Colella", pax: 46, zone: "Forio" }, { id: "president", label: "President", pax: 48, zone: "Ischia Porto" },
+      { id: "svizzera", label: "V. Svizzera", pax: 12, zone: "Lacco Ameno" }, { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cristallo", label: "Hotel Cristallo", pax: 4, zone: "Casamicciola" }, { id: "cmagno", label: "C. Magno", pax: 2, zone: "Lacco Ameno" },
+      { id: "rf", label: "Re Ferdinando", pax: 4, zone: "Ischia Porto" },
+    ];
+    const drivers = [["mario", 25], ["leo", 26], ["cristian", 25], ["ilaria", 25], ["jamal", 14], ["andy", 14], ["alberto", 16]]
+      .map(([id, c]) => ({ id: id as string, name: id as string, capacity: c as number }));
+    const r = proposeDispatch(loads, drivers, { maxPortSeats: 26 });
+    const driverOf = (load: string) => r.splits.filter((s) => s.loadId === load).map((s) => s.driverId);
+    const colellaDrivers = driverOf("colella");
+    expect(colellaDrivers).toContain(driverOf("cristallo")[0]);
+    expect(r.splits.filter((s) => s.driverId === driverOf("rf")[0]).map((s) => s.loadId)).toEqual(["rf"]);
+    expect(r.unassigned).toEqual([]);
+  });
+});

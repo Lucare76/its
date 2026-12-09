@@ -8,6 +8,33 @@ export type DispatchLoad = { id: string; label: string; pax: number; zone?: stri
 export type DispatchDriver = { id: string; name: string; capacity: number | null };
 export type DispatchSplit = { driverId: string; loadId: string; loadLabel: string; pax: number };
 
+/**
+ * Strade dal porto (ricostruite dalla geografia dell'isola): chi va più avanti
+ * su una strada passa dalle zone prima. Così un hotel piccolo di Casamicciola
+ * può salire su chi porta un hotel di Forio (come fa Mario con il Cristallo).
+ * Le zone del porto stesso non contano come "di passaggio".
+ */
+const ROUTES: string[][] = [
+  ["ischia porto", "casamicciola", "lacco ameno", "forio", "serrara fontana"],
+  ["ischia porto", "ischia ponte", "barano", "serrara fontana"],
+];
+
+function normZone(zone: string | null | undefined) {
+  return zone?.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "") || null;
+}
+
+/** true se chi va verso `driverZone` passa da `loadZone` (stessa strada, più avanti). */
+export function passesThrough(driverZone: string | null | undefined, loadZone: string | null | undefined): boolean {
+  const from = normZone(loadZone);
+  const to = normZone(driverZone);
+  if (!from || !to || from === to) return false;
+  return ROUTES.some((route) => {
+    const a = route.indexOf(from);
+    const b = route.indexOf(to);
+    return a >= 1 && b > a;
+  });
+}
+
 /** Posti usati quando un autista non ha la capienza indicata. */
 export const DEFAULT_SEATS = 8;
 
@@ -111,14 +138,19 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
     while (remaining > 0) {
       const candidates = drivers.filter((driver) => (free.get(driver.id) ?? 0) > 0);
       if (candidates.length === 0) break;
-      const bestFit = (list: DispatchDriver[]) => [...list].sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0))[0];
+      const bestFit = (list: DispatchDriver[]) => {
+        // Prima chi ha esattamente i posti che servono (nessun posto sprecato).
+        const exact = list.filter((driver) => (free.get(driver.id) ?? 0) === remaining);
+        return [...(exact.length ? exact : list)].sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0) || a.name.localeCompare(b.name))[0];
+      };
       const fitting = candidates.filter((driver) => (free.get(driver.id) ?? 0) >= remaining);
       const zone = zoneKey(load);
       const sameZone = zone ? fitting.filter((driver) => zonesByDriver.get(driver.id)?.has(zone)) : [];
+      const onRoute = zone ? fitting.filter((driver) => [...(zonesByDriver.get(driver.id) ?? [])].some((z) => passesThrough(z, zone))) : [];
       const empty = fitting.filter((driver) => !used.has(driver.id));
       const zoneDemand = zone ? pendingByZone.get(zone) ?? remaining : remaining;
       const emptyForZone = empty.filter((driver) => (free.get(driver.id) ?? 0) >= zoneDemand);
-      const chosen = bestFit(sameZone) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
+      const chosen = bestFit(sameZone) ?? bestFit(onRoute) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
         ?? [...candidates].sort((a, b) => (free.get(b.id) ?? 0) - (free.get(a.id) ?? 0))[0];
       const take = Math.min(remaining, free.get(chosen.id) ?? 0);
       const existing = splits.find((split) => split.driverId === chosen.id && split.loadId === load.id);
