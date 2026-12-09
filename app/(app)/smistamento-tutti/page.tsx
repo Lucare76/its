@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import { operationalZoneFromText } from "@/lib/operational-zone";
@@ -43,6 +44,10 @@ export default function SmistamentoPage() {
   // Mezzi oltre questi posti (404 da 40, bus da 50) si fermano lontano dallo
   // sbarco: si usano solo se i piccoli non bastano.
   const [maxPortSeats, setMaxPortSeats] = useState(26);
+  // Il foglio di stampa va direttamente nel body, fuori dal layout del gestionale.
+  const [printRoot, setPrintRoot] = useState<HTMLElement | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- body disponibile solo nel browser
+  useEffect(() => { setPrintRoot(document.body); }, []);
   const [hotelRegistry, setHotelRegistry] = useState<Array<{ id: string; name: string; zone: string | null; lat?: number | null; lng?: number | null }>>([]);
   // Tempi su strada (OSRM) per l'arrivo scelto; null = non ancora chiesti.
   const [roadTimes, setRoadTimes] = useState<{ key: string; times: RoadTimes | null; note: string } | null>(null);
@@ -460,12 +465,17 @@ export default function SmistamentoPage() {
             })}
           </div>
           {/* Foglio di stampa: come la griglia Excel di Mario, nomi completi. */}
-          <div className="hidden print:block">
-            <style>{`@page { size: A4 landscape; margin: 10mm; } .smist-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }`}</style>
+          {printRoot ? createPortal(
+          <div id="smistamento-print" className="hidden print:block">
+            {/* In stampa resta solo questo foglio: il resto della pagina (menu,
+                intestazione del gestionale) viene nascosto. */}
+            <style>{`@page { size: A4 landscape; margin: 10mm; }
+              @media print { body > *:not(#smistamento-print) { display: none !important; } html, body { background: #fff !important; } }
+              #smistamento-print, #smistamento-print * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }`}</style>
             <div className="smist-print">
               <div className="mb-4 flex items-center justify-between gap-4 border-b-2 border-slate-900 pb-2">
                 {/* eslint-disable-next-line @next/next/no-img-element -- logo in stampa, nessuna ottimizzazione */}
-                <img src="/brand/logo-ischia-transfer.png" alt="Ischia Transfer Service" className="h-12 w-auto" />
+                <img src="/brand/logo-ischia-transfer-print.png" alt="Ischia Transfer Service" className="h-14 w-auto" />
                 <h1 className="flex-1 text-2xl font-black italic uppercase tracking-tight">Smistamento {event.time} {event.port.replace(/^porto\s+/i, "")}</h1>
                 <span className="text-sm font-semibold">{date.split("-").reverse().join("/")} · {event.company} · {boardedTotal} pax</span>
               </div>
@@ -477,9 +487,9 @@ export default function SmistamentoPage() {
                   return (
                     <table key={driver.id} className="w-full break-inside-avoid border-collapse border border-slate-800 text-[13px]">
                       <thead>
-                        <tr style={{ background: "#fde047" }}>
-                          <th className="border border-slate-800 px-2 py-1 text-left text-sm font-black uppercase">{driver.name}</th>
-                          <th className="w-12 border border-slate-800 px-2 py-1 text-right text-xs font-bold">{total}/{seatsOf(driver)}</th>
+                        <tr>
+                          <th style={{ background: "#fde047", color: "#0f172a" }} className="border border-slate-800 px-2 py-1 text-left text-sm font-black uppercase">{driver.name}</th>
+                          <th style={{ background: "#fde047", color: "#0f172a" }} className="w-16 whitespace-nowrap border border-slate-800 px-2 py-1 text-right text-xs font-bold">{total}/{seatsOf(driver)}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -499,7 +509,7 @@ export default function SmistamentoPage() {
               </div>
               {check.unassignedPax > 0 ? <p className="mt-4 text-sm font-bold">Da assegnare: {check.unassignedPax} pax</p> : null}
             </div>
-          </div>
+          </div>, printRoot) : null}
           {team.length === 0 ? <p className="text-sm text-slate-500 print:hidden">Scegli gli autisti al porto, poi premi &quot;Proponi smistamento&quot; o aggiungi gli hotel a mano.</p> : null}
         </>
       )}
