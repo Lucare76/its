@@ -107,3 +107,35 @@ export function dispatchMessage(title: string, drivers: DispatchDriver[], splits
   }
   return lines.join("\n");
 }
+
+export type BookedLoad = DispatchLoad;
+export type BoardedEntry = { loadId: string; label: string; zone?: string | null; boarded: number };
+export type EffectiveLoad = DispatchLoad & { booked: number; manual: boolean };
+
+/**
+ * Carichi su cui si smista: i passeggeri davvero imbarcati (verificati dalle
+ * assistenti di porto). Senza un numero inserito vale il prenotato. Gli hotel
+ * aggiunti a mano (non prenotati su questa nave) hanno 0 prenotati.
+ */
+export function effectiveLoads(booked: BookedLoad[], boarded: BoardedEntry[]): EffectiveLoad[] {
+  const byId = new Map(boarded.map((entry) => [entry.loadId, entry]));
+  const result: EffectiveLoad[] = booked.map((load) => {
+    const entry = byId.get(load.id);
+    return { ...load, booked: load.pax, pax: entry ? entry.boarded : load.pax, manual: false };
+  });
+  const bookedIds = new Set(booked.map((load) => load.id));
+  for (const entry of boarded) {
+    if (bookedIds.has(entry.loadId)) continue;
+    result.push({ id: entry.loadId, label: entry.label, zone: entry.zone ?? null, pax: entry.boarded, booked: 0, manual: true });
+  }
+  return result;
+}
+
+/** Righe "imbarcati diversi dai prenotati": solo informative. */
+export function boardingDifferences(loads: EffectiveLoad[]): string[] {
+  return loads
+    .filter((load) => load.pax !== load.booked)
+    .map((load) => load.manual
+      ? `${load.label}: ${load.pax} imbarcati, non prenotati su questa nave`
+      : `${load.label}: ${load.pax} imbarcati su ${load.booked} prenotati`);
+}
