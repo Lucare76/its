@@ -463,8 +463,10 @@ export default function SmistamentoPage() {
           <div className="hidden print:block">
             <style>{`@page { size: A4 landscape; margin: 10mm; } .smist-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }`}</style>
             <div className="smist-print">
-              <div className="mb-4 flex items-baseline justify-between border-b-2 border-slate-900 pb-1">
-                <h1 className="text-2xl font-black italic uppercase tracking-tight">Smistamento {event.time} {event.port.replace(/^porto\s+/i, "")}</h1>
+              <div className="mb-4 flex items-center justify-between gap-4 border-b-2 border-slate-900 pb-2">
+                {/* eslint-disable-next-line @next/next/no-img-element -- logo in stampa, nessuna ottimizzazione */}
+                <img src="/brand/logo-ischia-transfer.png" alt="Ischia Transfer Service" className="h-12 w-auto" />
+                <h1 className="flex-1 text-2xl font-black italic uppercase tracking-tight">Smistamento {event.time} {event.port.replace(/^porto\s+/i, "")}</h1>
                 <span className="text-sm font-semibold">{date.split("-").reverse().join("/")} · {event.company} · {boardedTotal} pax</span>
               </div>
               <div className="grid grid-cols-4 gap-x-5 gap-y-5">
