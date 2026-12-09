@@ -174,10 +174,14 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[], pairs: H
       const emptyForZone = empty.filter((driver) => (free.get(driver.id) ?? 0) >= zoneDemand);
       // Strade vere (OSRM): chi porta un hotel per cui questo è "sulla strada"
       // (deviazione entro pochi minuti), il più vicino per primo.
-      const roadCost = (driver: DispatchDriver) => roadTimes
+      // Gli hotel della zona del porto (o a pochi minuti dallo sbarco) non sono
+      // "sulla strada" di nessun giro: ogni percorso parte da lì, ma Mario li fa
+      // portare a parte o con altri hotel del porto (es. Re Ferdinando su Alberto).
+      const nearPort = isPortArea(load, roadTimes);
+      const roadCost = (driver: DispatchDriver) => roadTimes && !nearPort
         ? Math.min(...[...(loadsByDriver.get(driver.id) ?? [])].map((other) => roadJoinCost(roadTimes, load.id, other)), Infinity)
         : Infinity;
-      const onRoad = roadTimes
+      const onRoad = roadTimes && !nearPort
         ? fitting.filter((driver) => roadCost(driver) <= ROAD_DETOUR_MINUTES).sort((a, b) => roadCost(a) - roadCost(b))
         : [];
       const nearestOnRoad = onRoad.length ? onRoad.filter((driver) => roadCost(driver) - roadCost(onRoad[0]) < 0.5) : [];
@@ -314,3 +318,14 @@ export function roadJoinCost(times: RoadTimes, load: string, other: string): num
 
 /** Deviazione massima (minuti) per considerare un hotel "sulla strada". */
 export const ROAD_DETOUR_MINUTES = 3;
+
+/** Minuti dallo sbarco sotto i quali un hotel si considera "al porto". */
+export const PORT_AREA_MINUTES = 4;
+
+/** Hotel nella zona del porto: zona "Ischia Porto" o a pochi minuti dallo sbarco. */
+export function isPortArea(load: DispatchLoad, roadTimes: RoadTimes | null): boolean {
+  const zone = load.zone?.trim().toLowerCase() ?? "";
+  if (zone === "ischia porto" || zone === "ischia") return true;
+  const minutes = roadTimes?.fromPort[load.id];
+  return typeof minutes === "number" && minutes <= PORT_AREA_MINUTES;
+}

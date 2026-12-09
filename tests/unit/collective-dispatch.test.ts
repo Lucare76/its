@@ -260,3 +260,24 @@ describe("strade vere (OSRM)", () => {
     expect(who("cmagno")).toBe(who("svizzera"));
   });
 });
+
+describe("hotel al porto (Re Ferdinando)", () => {
+  it("un hotel del porto non sale sul giro per Forio anche se la deviazione è piccola", () => {
+    const loads = [
+      { id: "colella", label: "Colella", pax: 21, zone: "Forio" },
+      { id: "cristallo", label: "Hotel Cristallo", pax: 4, zone: "Casamicciola" },
+      { id: "rf", label: "Grand Hotel delle Terme Re Ferdinando", pax: 4, zone: "Ischia Porto" },
+    ];
+    const times: RoadTimes = {
+      fromPort: { colella: 20, cristallo: 8, rf: 2 },
+      between: {
+        rf: { colella: 19, cristallo: 7 }, cristallo: { colella: 13, rf: 7 }, colella: { cristallo: 13, rf: 19 },
+      },
+    };
+    const drivers = [{ id: "ilaria", name: "Ilaria", capacity: 25 }, { id: "alberto", name: "Alberto", capacity: 16 }];
+    const r = proposeDispatch(loads, drivers, { roadTimes: times });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cristallo")).toBe("ilaria");
+    expect(who("rf")).toBe("alberto");
+  });
+});

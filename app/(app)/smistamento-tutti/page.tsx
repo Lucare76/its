@@ -401,10 +401,10 @@ export default function SmistamentoPage() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap items-end gap-2 text-xs">
-              <input list="smistamento-hotel-list" className="input-saas w-56" placeholder="Primo hotel" value={newPair.a} onChange={(e) => setNewPair((p) => ({ ...p, a: e.target.value }))} />
-              <span className="pb-2">↔</span>
-              <input list="smistamento-hotel-list" className="input-saas w-56" placeholder="Secondo hotel" value={newPair.b} onChange={(e) => setNewPair((p) => ({ ...p, b: e.target.value }))} />
+            <div className="grid items-center gap-2 text-xs sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]">
+              <input list="smistamento-hotel-list" className="input-saas" placeholder="Primo hotel" value={newPair.a} onChange={(e) => setNewPair((p) => ({ ...p, a: e.target.value }))} />
+              <span className="text-center text-base">↔</span>
+              <input list="smistamento-hotel-list" className="input-saas" placeholder="Secondo hotel" value={newPair.b} onChange={(e) => setNewPair((p) => ({ ...p, b: e.target.value }))} />
               <button type="button" className="rounded-lg border border-violet-200 px-3 py-2 font-semibold text-violet-700 hover:bg-violet-50" disabled={pairsMissing} onClick={() => void addPair()}>+ Abbina</button>
             </div>
           </SectionCard>
