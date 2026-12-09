@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
   const db = auth.admin as unknown as SupabaseClient;
 
   const since = new Date(Date.parse(`${date.data}T00:00:00Z`) - 30 * 86_400_000).toISOString();
-  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes, boardedRes] = await Promise.all([
+  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes, boardedRes, availabilityRes] = await Promise.all([
     db.from("services")
       .select("id, direction, status, time, pax, vessel, meeting_point, origin_place_type, origin_place_id, hotel_id, destination_place_id, orario_barca, ferry_details")
       .eq("tenant_id", tenantId).eq("date", date.data).eq("direction", "arrival").neq("status", "cancelled").neq("is_draft", true).limit(3000),
@@ -61,8 +61,12 @@ export async function GET(request: NextRequest) {
       .eq("tenant_id", tenantId).lt("date", date.data).not("capacity", "is", null).order("date", { ascending: false }).limit(500),
     // Mezzo guidato più spesso negli ultimi 30 giorni.
     db.from("assignments").select("driver_user_id, vehicle_label").eq("tenant_id", tenantId).gte("created_at", since).limit(5000),
-    db.from("vehicles").select("label, capacity").eq("tenant_id", tenantId).eq("active", true),
+    db.from("vehicles").select("id, label, capacity").eq("tenant_id", tenantId).eq("active", true),
     db.from("collective_dispatch_boarded").select("event_key, load_id, load_label, zone, boarded")
+      .eq("tenant_id", tenantId).eq("date", date.data),
+    // Disponibilità del giorno: chi c'è e con quale mezzo (e in che orari).
+    db.from("driver_daily_availability")
+      .select("driver_profile_id, available, vehicle_1_id, vehicle_1_from, vehicle_1_to, vehicle_2_id, vehicle_2_from, vehicle_2_to")
       .eq("tenant_id", tenantId).eq("date", date.data),
   ]);
   const error = servicesRes.error ?? hotelsRes.error ?? configsRes.error;
@@ -90,7 +94,20 @@ export async function GET(request: NextRequest) {
   for (const row of (lastSeatsRes.error ? [] : lastSeatsRes.data ?? []) as Array<{ driver_profile_id: string; capacity: number | null }>) {
     if (row.capacity && !lastSeats.has(row.driver_profile_id)) lastSeats.set(row.driver_profile_id, row.capacity);
   }
-  const capacityByVehicle = new Map(((vehiclesRes.data ?? []) as Array<{ label: string; capacity: number | null }>).map((v) => [v.label, v.capacity]));
+  const vehicleRows = (vehiclesRes.data ?? []) as Array<{ id: string; label: string; capacity: number | null }>;
+  const capacityByVehicle = new Map(vehicleRows.map((v) => [v.label, v.capacity]));
+  const vehicleById = new Map(vehicleRows.map((v) => [v.id, v]));
+  type AvailabilityRow = { driver_profile_id: string; available: boolean; vehicle_1_id: string | null; vehicle_1_from: string | null; vehicle_1_to: string | null; vehicle_2_id: string | null; vehicle_2_from: string | null; vehicle_2_to: string | null };
+  const availabilityByDriver = new Map(((availabilityRes.error ? [] : availabilityRes.data ?? []) as AvailabilityRow[]).map((row) => [row.driver_profile_id, row]));
+  const dayVehicles = (row: AvailabilityRow | undefined) => {
+    if (!row) return [];
+    return ([[row.vehicle_1_id, row.vehicle_1_from, row.vehicle_1_to], [row.vehicle_2_id, row.vehicle_2_from, row.vehicle_2_to]] as const)
+      .filter(([id]) => id && vehicleById.has(id))
+      .map(([id, from, to]) => {
+        const vehicle = vehicleById.get(id as string)!;
+        return { label: vehicle.label, capacity: vehicle.capacity, from: from?.slice(0, 5) ?? null, to: to?.slice(0, 5) ?? null };
+      });
+  };
   const usualSeats = usualVehicleSeats((recentAssignmentsRes.data ?? []) as Array<{ driver_user_id: string; vehicle_label: string }>, capacityByVehicle);
   const drivers = registry
     .filter((driver) => !driver.access_suspended)
@@ -100,7 +117,13 @@ export async function GET(request: NextRequest) {
         ["scheda autista", driver.max_vehicle_capacity ?? null],
         ["mezzo abituale", driver.user_id ? usualSeats.get(driver.user_id) ?? null : null],
       ]);
-      return { id: driver.id, name: driver.full_name, capacity: seat?.value ?? null, capacity_source: seat?.source ?? null };
+      const availability = availabilityByDriver.get(driver.id);
+      return {
+        id: driver.id, name: driver.full_name, capacity: seat?.value ?? null, capacity_source: seat?.source ?? null,
+        // null = disponibilità non compilata per quel giorno
+        available: availability ? availability.available : null,
+        day_vehicles: dayVehicles(availability),
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "it"));
 
