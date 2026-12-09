@@ -166,3 +166,97 @@ describe("18/10 con i mezzi della Disponibilità (404 incluso)", () => {
     }
   });
 });
+
+import { passesThrough } from "@/lib/collective-dispatch";
+
+describe("percorso", () => {
+  it("chi va a Forio passa da Casamicciola e Lacco, non dal porto", () => {
+    expect(passesThrough("Forio", "Casamicciola")).toBe(true);
+    expect(passesThrough("Forio", "Lacco Ameno")).toBe(true);
+    expect(passesThrough("Lacco Ameno", "Forio")).toBe(false);
+    expect(passesThrough("Forio", "Ischia Porto")).toBe(false);
+    expect(passesThrough("Barano", "Casamicciola")).toBe(false);
+  });
+  it("18/10 con Mario su un 25 posti: Cristallo con il Colella di Ilaria, Re Ferdinando su un mezzo a parte", () => {
+    const loads = [
+      { id: "colella", label: "Colella", pax: 46, zone: "Forio" }, { id: "president", label: "President", pax: 48, zone: "Ischia Porto" },
+      { id: "svizzera", label: "V. Svizzera", pax: 12, zone: "Lacco Ameno" }, { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cristallo", label: "Hotel Cristallo", pax: 4, zone: "Casamicciola" }, { id: "cmagno", label: "C. Magno", pax: 2, zone: "Lacco Ameno" },
+      { id: "rf", label: "Re Ferdinando", pax: 4, zone: "Ischia Porto" },
+    ];
+    const drivers = [["mario", 25], ["leo", 26], ["cristian", 25], ["ilaria", 25], ["jamal", 14], ["andy", 14], ["alberto", 16]]
+      .map(([id, c]) => ({ id: id as string, name: id as string, capacity: c as number }));
+    const r = proposeDispatch(loads, drivers, { maxPortSeats: 26 });
+    const driverOf = (load: string) => r.splits.filter((s) => s.loadId === load).map((s) => s.driverId);
+    const colellaDrivers = driverOf("colella");
+    expect(colellaDrivers).toContain(driverOf("cristallo")[0]);
+    expect(r.splits.filter((s) => s.driverId === driverOf("rf")[0]).map((s) => s.loadId)).toEqual(["rf"]);
+    expect(r.unassigned).toEqual([]);
+  });
+});
+
+import { hotelKey } from "@/lib/collective-dispatch";
+
+describe("hotel vicini (abbinamenti di Mario)", () => {
+  const loads = [
+    { id: "svizzera", label: "Hotel Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+    { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+    { id: "cmagno", label: "Hotel Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+  ];
+  const drivers = [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }];
+  it("hotelKey ignora 'hotel', 'terme', accenti e maiuscole", () => {
+    expect(hotelKey("HOTEL TERME Carlo Magno")).toBe("carlo magno");
+    expect(hotelKey("La Villa")).toBe("la villa");
+  });
+  it("senza abbinamento Carlo Magno va con la Svizzera (stessa zona)", () => {
+    const r = proposeDispatch(loads, drivers);
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("svizzera"));
+  });
+  it("con l'abbinamento Carlo Magno ↔ La Villa vanno insieme", () => {
+    const r = proposeDispatch(loads, drivers, { pairs: [[hotelKey("Carlo Magno"), hotelKey("La Villa")]] });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("lavilla"));
+    expect(who("svizzera")).not.toBe(who("lavilla"));
+  });
+});
+
+import { roadDetour, type RoadTimes } from "@/lib/collective-dispatch";
+
+describe("strade vere (OSRM)", () => {
+  // Tempi inventati per il test: Carlo Magno è a 1 minuto dalla strada che porta a La Villa,
+  // mentre per la Svizzera bisogna tornare indietro.
+  const times: RoadTimes = {
+    fromPort: { svizzera: 12, lavilla: 16, cmagno: 15 },
+    between: {
+      cmagno: { lavilla: 2, svizzera: 6 },
+      lavilla: { cmagno: 2, svizzera: 7 },
+      svizzera: { cmagno: 6, lavilla: 7 },
+    },
+  };
+  it("deviazione: passare da Carlo Magno andando a La Villa costa 1 minuto", () => {
+    expect(roadDetour(times, "cmagno", "lavilla")).toBe(1);
+    expect(roadDetour(times, "cmagno", "svizzera")).toBe(9);
+  });
+  it("con i tempi su strada Carlo Magno va con La Villa senza abbinamento manuale", () => {
+    const loads = [
+      { id: "svizzera", label: "Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+      { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cmagno", label: "Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+    ];
+    const drivers = [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }];
+    const r = proposeDispatch(loads, drivers, { roadTimes: times });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("lavilla"));
+  });
+  it("senza tempi su strada restano le zone", () => {
+    const loads = [
+      { id: "svizzera", label: "Villa Svizzera", pax: 12, zone: "Lacco Ameno" },
+      { id: "lavilla", label: "La Villa", pax: 7, zone: "Forio" },
+      { id: "cmagno", label: "Carlo Magno", pax: 2, zone: "Lacco Ameno" },
+    ];
+    const r = proposeDispatch(loads, [{ id: "jamal", name: "Jamal", capacity: 14 }, { id: "andy", name: "Andy", capacity: 14 }], { roadTimes: null });
+    const who = (id: string) => r.splits.find((s) => s.loadId === id)?.driverId;
+    expect(who("cmagno")).toBe(who("svizzera"));
+  });
+});

@@ -4,9 +4,45 @@
  * minibus 25 + minibus 14 + ...); i nomi li controlla l'assistente al porto.
  */
 
-export type DispatchLoad = { id: string; label: string; pax: number; zone?: string | null };
+export type DispatchLoad = { id: string; label: string; pax: number; zone?: string | null; lat?: number | null; lng?: number | null };
 export type DispatchDriver = { id: string; name: string; capacity: number | null };
 export type DispatchSplit = { driverId: string; loadId: string; loadLabel: string; pax: number };
+
+/**
+ * Strade dal porto (ricostruite dalla geografia dell'isola): chi va più avanti
+ * su una strada passa dalle zone prima. Così un hotel piccolo di Casamicciola
+ * può salire su chi porta un hotel di Forio (come fa Mario con il Cristallo).
+ * Le zone del porto stesso non contano come "di passaggio".
+ */
+const ROUTES: string[][] = [
+  ["ischia porto", "casamicciola", "lacco ameno", "forio", "serrara fontana"],
+  ["ischia porto", "ischia ponte", "barano", "serrara fontana"],
+];
+
+function normZone(zone: string | null | undefined) {
+  return zone?.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "") || null;
+}
+
+/** true se chi va verso `driverZone` passa da `loadZone` (stessa strada, più avanti). */
+export function passesThrough(driverZone: string | null | undefined, loadZone: string | null | undefined): boolean {
+  const from = normZone(loadZone);
+  const to = normZone(driverZone);
+  if (!from || !to || from === to) return false;
+  return ROUTES.some((route) => {
+    const a = route.indexOf(from);
+    const b = route.indexOf(to);
+    return a >= 1 && b > a;
+  });
+}
+
+/** Nome hotel per confronti: minuscolo, senza accenti, "hotel"/"terme" e punteggiatura. */
+export function hotelKey(name: string): string {
+  return name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/\b(hotel|terme|grand|albergo)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Coppia di "hotel vicini" indicata da Mario (chiavi da hotelKey). */
+export type HotelPair = [string, string];
 
 /** Posti usati quando un autista non ha la capienza indicata. */
 export const DEFAULT_SEATS = 8;
@@ -30,7 +66,7 @@ export function seatsOf(driver: DispatchDriver): number {
 export function proposeDispatch(
   loads: DispatchLoad[],
   drivers: DispatchDriver[],
-  options: { maxPortSeats?: number | null } = {},
+  options: { maxPortSeats?: number | null; pairs?: HotelPair[]; roadTimes?: RoadTimes | null } = {},
 ): { splits: DispatchSplit[]; unassigned: DispatchLoad[]; bigUsed: string[] } {
   // Regola di Mario: i mezzi grandi (404 da 40, bus da 50) si fermano lontano
   // dallo sbarco e si usano solo in casi estremi. Prima si smista con i mezzi
@@ -45,7 +81,7 @@ export function proposeDispatch(
       const smallSeats = small.reduce((sum, driver) => sum + seatsOf(driver), 0);
       const need = totalPax - smallSeats;
       if (need <= 0) {
-        const only = fillDispatch(active, small);
+        const only = fillDispatch(active, small, options.pairs, options.roadTimes ?? null);
         if (only.unassigned.length === 0) return { ...only, bigUsed: [] };
       }
       // I piccoli non bastano: al mezzo grande va un hotel intero. Si provano
@@ -68,12 +104,12 @@ export function proposeDispatch(
       }
       const attempt = (chosen: DispatchLoad[]) => {
         const chosenIds = new Set(chosen.map((load) => load.id));
-        const onBig = fillDispatch(chosen, big);
-        const onSmall = fillDispatch(active.filter((load) => !chosenIds.has(load.id)), small);
+        const onBig = fillDispatch(chosen, big, options.pairs, options.roadTimes ?? null);
+        const onSmall = fillDispatch(active.filter((load) => !chosenIds.has(load.id)), small, options.pairs, options.roadTimes ?? null);
         const used = new Map<string, number>();
         for (const split of onBig.splits) used.set(split.driverId, (used.get(split.driverId) ?? 0) + split.pax);
         const leftoverBig = big.map((driver) => ({ ...driver, capacity: seatsOf(driver) - (used.get(driver.id) ?? 0) })).filter((driver) => driver.capacity > 0);
-        const rest = fillDispatch([...onSmall.unassigned, ...onBig.unassigned], leftoverBig);
+        const rest = fillDispatch([...onSmall.unassigned, ...onBig.unassigned], leftoverBig, options.pairs, options.roadTimes ?? null);
         const all = [...onBig.splits, ...onSmall.splits, ...rest.splits];
         const pieces = all.length - new Set(all.map((split) => split.loadId)).size;
         const unassignedPax = rest.unassigned.reduce((sum, load) => sum + load.pax, 0);
@@ -88,10 +124,17 @@ export function proposeDispatch(
       return { splits, unassigned: rest.unassigned, bigUsed: [...new Set(splits.filter((split) => bigIds.has(split.driverId)).map((split) => split.driverId))] };
     }
   }
-  return { ...fillDispatch(loads, drivers), bigUsed: [] };
+  return { ...fillDispatch(loads, drivers, options.pairs, options.roadTimes ?? null), bigUsed: [] };
 }
 
-function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
+function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[], pairs: HotelPair[] = [], roadTimes: RoadTimes | null = null): { splits: DispatchSplit[]; unassigned: DispatchLoad[] } {
+  const loadsByDriver = new Map<string, Set<string>>();
+  const partners = new Map<string, Set<string>>();
+  for (const [a, b] of pairs) {
+    partners.set(a, (partners.get(a) ?? new Set<string>()).add(b));
+    partners.set(b, (partners.get(b) ?? new Set<string>()).add(a));
+  }
+  const hotelsByDriver = new Map<string, Set<string>>();
   const free = new Map(drivers.map((driver) => [driver.id, seatsOf(driver)]));
   const zonesByDriver = new Map<string, Set<string>>();
   const used = new Set<string>();
@@ -106,19 +149,40 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
     const key = zoneKey(load);
     if (key) pendingByZone.set(key, (pendingByZone.get(key) ?? 0) + load.pax);
   }
-  for (const load of sorted) {
+  for (const [index, load] of sorted.entries()) {
+    const pendingLoads = sorted.slice(index + 1);
     let remaining = load.pax;
     while (remaining > 0) {
       const candidates = drivers.filter((driver) => (free.get(driver.id) ?? 0) > 0);
       if (candidates.length === 0) break;
-      const bestFit = (list: DispatchDriver[]) => [...list].sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0))[0];
+      const bestFit = (list: DispatchDriver[]) => {
+        // Prima chi ha esattamente i posti che servono (nessun posto sprecato).
+        const exact = list.filter((driver) => (free.get(driver.id) ?? 0) === remaining);
+        return [...(exact.length ? exact : list)].sort((a, b) => (free.get(a.id) ?? 0) - (free.get(b.id) ?? 0) || a.name.localeCompare(b.name))[0];
+      };
       const fitting = candidates.filter((driver) => (free.get(driver.id) ?? 0) >= remaining);
       const zone = zoneKey(load);
       const sameZone = zone ? fitting.filter((driver) => zonesByDriver.get(driver.id)?.has(zone)) : [];
+      const onRoute = zone ? fitting.filter((driver) => [...(zonesByDriver.get(driver.id) ?? [])].some((z) => passesThrough(z, zone))) : [];
+      // Hotel vicini di Mario: prima di tutto chi porta già un hotel abbinato.
+      const myPartners = partners.get(hotelKey(load.label));
+      const paired = myPartners ? fitting.filter((driver) => [...(hotelsByDriver.get(driver.id) ?? [])].some((h) => myPartners.has(h))) : [];
+      // Se un abbinato arriva dopo, il primo dei due va su un mezzo che ha posto per entrambi.
+      const pendingPartnerPax = myPartners ? pendingLoads.filter((other) => other.id !== load.id && myPartners.has(hotelKey(other.label))).reduce((sum, other) => sum + other.pax, 0) : 0;
       const empty = fitting.filter((driver) => !used.has(driver.id));
       const zoneDemand = zone ? pendingByZone.get(zone) ?? remaining : remaining;
       const emptyForZone = empty.filter((driver) => (free.get(driver.id) ?? 0) >= zoneDemand);
-      const chosen = bestFit(sameZone) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
+      // Strade vere (OSRM): chi porta un hotel per cui questo è "sulla strada"
+      // (deviazione entro pochi minuti), il più vicino per primo.
+      const roadCost = (driver: DispatchDriver) => roadTimes
+        ? Math.min(...[...(loadsByDriver.get(driver.id) ?? [])].map((other) => roadJoinCost(roadTimes, load.id, other)), Infinity)
+        : Infinity;
+      const onRoad = roadTimes
+        ? fitting.filter((driver) => roadCost(driver) <= ROAD_DETOUR_MINUTES).sort((a, b) => roadCost(a) - roadCost(b))
+        : [];
+      const nearestOnRoad = onRoad.length ? onRoad.filter((driver) => roadCost(driver) - roadCost(onRoad[0]) < 0.5) : [];
+      const emptyForPair = pendingPartnerPax > 0 ? empty.filter((driver) => (free.get(driver.id) ?? 0) >= remaining + pendingPartnerPax) : [];
+      const chosen = bestFit(paired) ?? bestFit(emptyForPair) ?? bestFit(nearestOnRoad) ?? bestFit(sameZone) ?? bestFit(onRoute) ?? bestFit(emptyForZone) ?? bestFit(empty) ?? bestFit(fitting)
         ?? [...candidates].sort((a, b) => (free.get(b.id) ?? 0) - (free.get(a.id) ?? 0))[0];
       const take = Math.min(remaining, free.get(chosen.id) ?? 0);
       const existing = splits.find((split) => split.driverId === chosen.id && split.loadId === load.id);
@@ -126,6 +190,8 @@ function fillDispatch(loads: DispatchLoad[], drivers: DispatchDriver[]): { split
       else splits.push({ driverId: chosen.id, loadId: load.id, loadLabel: load.label, pax: take });
       free.set(chosen.id, (free.get(chosen.id) ?? 0) - take);
       used.add(chosen.id);
+      hotelsByDriver.set(chosen.id, (hotelsByDriver.get(chosen.id) ?? new Set<string>()).add(hotelKey(load.label)));
+      loadsByDriver.set(chosen.id, (loadsByDriver.get(chosen.id) ?? new Set<string>()).add(load.id));
       if (zone) zonesByDriver.set(chosen.id, (zonesByDriver.get(chosen.id) ?? new Set<string>()).add(zone));
       remaining -= take;
     }
@@ -173,7 +239,7 @@ export function dispatchMessage(title: string, drivers: DispatchDriver[], splits
 }
 
 export type BookedLoad = DispatchLoad;
-export type BoardedEntry = { loadId: string; label: string; zone?: string | null; boarded: number };
+export type BoardedEntry = { loadId: string; label: string; zone?: string | null; boarded: number; lat?: number | null; lng?: number | null };
 export type EffectiveLoad = DispatchLoad & { booked: number; manual: boolean };
 
 /**
@@ -190,7 +256,7 @@ export function effectiveLoads(booked: BookedLoad[], boarded: BoardedEntry[]): E
   const bookedIds = new Set(booked.map((load) => load.id));
   for (const entry of boarded) {
     if (bookedIds.has(entry.loadId)) continue;
-    result.push({ id: entry.loadId, label: entry.label, zone: entry.zone ?? null, pax: entry.boarded, booked: 0, manual: true });
+    result.push({ id: entry.loadId, label: entry.label, zone: entry.zone ?? null, lat: entry.lat ?? null, lng: entry.lng ?? null, pax: entry.boarded, booked: 0, manual: true });
   }
   return result;
 }
@@ -215,3 +281,36 @@ export function vehicleAtTime(vehicles: DayVehicle[], time: string): DayVehicle 
   const inWindow = vehicles.find((v) => (!v.from || v.from <= hhmm) && (!v.to || hhmm <= v.to) && (v.from || v.to));
   return inWindow ?? vehicles.find((v) => !v.from && !v.to) ?? null;
 }
+
+/**
+ * Tempi su strada (minuti) dal porto a ogni hotel e tra hotel, calcolati da
+ * OSRM su OpenStreetMap. Servono a capire chi passa vicino a chi, anche dove le
+ * zone ingannano (es. la strada che da Carlo Magno porta davanti a La Villa).
+ */
+export type RoadTimes = {
+  fromPort: Record<string, number>;
+  between: Record<string, Record<string, number>>;
+};
+
+/** Minuti in più per passare da `via` andando verso `to` (Infinity se non noto). */
+export function roadDetour(times: RoadTimes, via: string, to: string): number {
+  const portVia = times.fromPort[via];
+  const portTo = times.fromPort[to];
+  const viaTo = times.between[via]?.[to];
+  if (portVia == null || portTo == null || viaTo == null) return Infinity;
+  return portVia + viaTo - portTo;
+}
+
+/**
+ * Quanto conviene mettere `load` su chi porta già `other`: deviazione minima
+ * tra passarci andando (load prima, other dopo) o proseguire dopo (other poi
+ * load). Infinity se i tempi non sono noti.
+ */
+export function roadJoinCost(times: RoadTimes, load: string, other: string): number {
+  const before = roadDetour(times, load, other);
+  const after = (times.fromPort[other] ?? Infinity) + (times.between[other]?.[load] ?? Infinity) - (times.fromPort[other] ?? Infinity);
+  return Math.min(before, after);
+}
+
+/** Deviazione massima (minuti) per considerare un hotel "sulla strada". */
+export const ROAD_DETOUR_MINUTES = 3;

@@ -10,6 +10,8 @@ import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { buildArrivalConvocations, type ConvocationArrival } from "@/lib/piano-arrival-convocations";
+import { operationalZoneFromText } from "@/lib/operational-zone";
+import { hotelKey } from "@/lib/collective-dispatch";
 
 export const runtime = "nodejs";
 const ROLES = ["admin", "operator", "supervisor"];
@@ -47,11 +49,11 @@ export async function GET(request: NextRequest) {
   const db = auth.admin as unknown as SupabaseClient;
 
   const since = new Date(Date.parse(`${date.data}T00:00:00Z`) - 30 * 86_400_000).toISOString();
-  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes, boardedRes, availabilityRes] = await Promise.all([
+  const [servicesRes, hotelsRes, configsRes, splitsRes, registry, lastSeatsRes, recentAssignmentsRes, vehiclesRes, boardedRes, availabilityRes, pairsRes] = await Promise.all([
     db.from("services")
       .select("id, direction, status, time, pax, vessel, meeting_point, origin_place_type, origin_place_id, hotel_id, destination_place_id, orario_barca, ferry_details")
       .eq("tenant_id", tenantId).eq("date", date.data).eq("direction", "arrival").neq("status", "cancelled").neq("is_draft", true).limit(3000),
-    db.from("hotels").select("id, name, zone").eq("tenant_id", tenantId),
+    db.from("hotels").select("id, name, zone, lat, lng").eq("tenant_id", tenantId),
     db.from("collective_ferry_convocations").select("event_key, active, last_departure").eq("tenant_id", tenantId).eq("date", date.data),
     db.from("collective_dispatch_splits").select("event_key, driver_profile_id, driver_name, capacity, load_id, load_label, pax, position")
       .eq("tenant_id", tenantId).eq("date", date.data).order("position"),
@@ -68,6 +70,8 @@ export async function GET(request: NextRequest) {
     db.from("driver_daily_availability")
       .select("driver_profile_id, available, vehicle_1_id, vehicle_1_from, vehicle_1_to, vehicle_2_id, vehicle_2_from, vehicle_2_to")
       .eq("tenant_id", tenantId).eq("date", date.data),
+    db.from("collective_dispatch_hotel_pairs").select("id, hotel_a, hotel_b, label_a, label_b")
+      .eq("tenant_id", tenantId).order("label_a"),
   ]);
   const error = servicesRes.error ?? hotelsRes.error ?? configsRes.error;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -75,20 +79,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: splitsRes.error.message }, { status: 500 });
   }
 
-  const hotelRows = (hotelsRes.data ?? []) as Array<{ id: string; name: string; zone: string | null }>;
+  const hotelRows = (hotelsRes.data ?? []) as Array<{ id: string; name: string; zone: string | null; lat: number | null; lng: number | null }>;
+  const coordsByHotel = new Map(hotelRows.map((hotel) => [hotel.id, hotel.lat != null && hotel.lng != null ? { lat: hotel.lat, lng: hotel.lng } : null]));
   const hotels = new Map(hotelRows.map((hotel) => [hotel.id, { name: hotel.name }]));
   const zoneByHotel = new Map(hotelRows.map((hotel) => [hotel.id, hotel.zone?.trim() || null]));
   // Zona di ogni carico: stessa chiave usata da buildArrivalConvocations.
   const zoneByLoad = new Map<string, string | null>();
+  const coordsByLoad = new Map<string, { lat: number; lng: number } | null>();
   for (const service of (servicesRes.data ?? []) as ConvocationArrival[]) {
     const loadId = service.destination_place_id ?? service.hotel_id ?? service.id;
     if (!zoneByLoad.get(loadId)) zoneByLoad.set(loadId, service.hotel_id ? zoneByHotel.get(service.hotel_id) ?? null : null);
+    if (!coordsByLoad.get(loadId)) coordsByLoad.set(loadId, service.hotel_id ? coordsByHotel.get(service.hotel_id) ?? null : null);
   }
   const activeTutti = new Set(((configsRes.data ?? []) as Array<{ event_key: string; active: boolean }>).filter((c) => c.active).map((c) => c.event_key));
   const events = buildArrivalConvocations((servicesRes.data ?? []) as ConvocationArrival[], hotels).map((event) => ({
     key: event.id, time: event.time, company: event.company, port: event.port, ferry_time: event.ferryTime, pax: event.pax,
     tutti: activeTutti.has(event.id),
-    loads: event.loads.map((load) => ({ id: load.id, label: load.label, pax: load.pax, zone: zoneByLoad.get(load.id) ?? null })),
+    loads: event.loads.map((load) => ({
+      id: load.id, label: load.label, pax: load.pax, zone: zoneByLoad.get(load.id) ?? null,
+      lat: coordsByLoad.get(load.id)?.lat ?? null, lng: coordsByLoad.get(load.id)?.lng ?? null,
+    })),
   }));
   const lastSeats = new Map<string, number>();
   for (const row of (lastSeatsRes.error ? [] : lastSeatsRes.data ?? []) as Array<{ driver_profile_id: string; capacity: number | null }>) {
@@ -131,8 +141,13 @@ export async function GET(request: NextRequest) {
   if (boardedRes.error && !boardedMissing) return NextResponse.json({ error: boardedRes.error.message }, { status: 500 });
   return NextResponse.json({
     events, drivers,
+    // Anagrafica hotel per aggiungere un hotel imbarcato non prenotato con la sua zona.
+    hotels: hotelRows.map((hotel) => ({ id: hotel.id, name: hotel.name, zone: hotel.zone?.trim() || operationalZoneFromText(hotel.name), lat: hotel.lat, lng: hotel.lng }))
+      .sort((a, b) => a.name.localeCompare(b.name, "it")),
     splits: splitsRes.error ? [] : splitsRes.data ?? [],
     boarded: boardedRes.error ? [] : boardedRes.data ?? [],
+    pairs: pairsRes.error ? [] : pairsRes.data ?? [],
+    pairs_missing: Boolean(pairsRes.error),
     migration_missing: Boolean(splitsRes.error) || boardedMissing,
   });
 }
@@ -202,4 +217,37 @@ export async function PUT(request: NextRequest) {
     }
   }
   return NextResponse.json({ ok: true, saved: rows.length });
+}
+
+const pairSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("pair_add"), a: z.string().trim().min(1).max(200), b: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal("pair_remove"), id: z.string().uuid() }),
+]);
+
+/** Hotel vicini di Mario: aggiungi o togli una coppia. */
+export async function POST(request: NextRequest) {
+  const auth = await authorizePricingRequest(request, ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const parsed = pairSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Coppia di hotel non valida." }, { status: 400 });
+  const tenantId = auth.membership.tenant_id;
+  const db = auth.admin as unknown as SupabaseClient;
+  const missing = (error: { code?: string; message: string }) => NextResponse.json(
+    { error: MISSING_TABLE.has(error.code ?? "") ? "Va applicata la migrazione 0320." : error.message },
+    { status: MISSING_TABLE.has(error.code ?? "") ? 503 : 500 });
+
+  if (parsed.data.action === "pair_remove") {
+    const { error } = await db.from("collective_dispatch_hotel_pairs").delete().eq("tenant_id", tenantId).eq("id", parsed.data.id);
+    if (error) return missing(error);
+    return NextResponse.json({ ok: true });
+  }
+  const one = { key: hotelKey(parsed.data.a), label: parsed.data.a };
+  const two = { key: hotelKey(parsed.data.b), label: parsed.data.b };
+  if (!one.key || !two.key || one.key === two.key) return NextResponse.json({ error: "Scegli due hotel diversi." }, { status: 400 });
+  const [first, second] = one.key < two.key ? [one, two] : [two, one];
+  const { data, error } = await db.from("collective_dispatch_hotel_pairs").upsert({
+    tenant_id: tenantId, hotel_a: first.key, hotel_b: second.key, label_a: first.label, label_b: second.label, created_by: auth.user.id,
+  }, { onConflict: "tenant_id,hotel_a,hotel_b" }).select("id, hotel_a, hotel_b, label_a, label_b").maybeSingle();
+  if (error) return missing(error);
+  return NextResponse.json({ ok: true, pair: data });
 }
