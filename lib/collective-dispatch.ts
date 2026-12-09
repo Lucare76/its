@@ -229,6 +229,12 @@ export function checkDispatch(loads: DispatchLoad[], drivers: DispatchDriver[], 
   return { remainingByLoad, loadByDriver, overCapacity, overAssigned, unassignedPax };
 }
 
+/** Nome corto come nel foglio di Mario: "Hotel Terme Colella" -> "Colella". */
+export function shortHotelName(label: string): string {
+  const short = label.replace(/^\s*(grand\s+)?(hotel|albergo)\s+((delle|della|del)\s+)?(terme\s+)?/i, "").trim();
+  return short || label.trim();
+}
+
 /** Testo da incollare su WhatsApp, come la griglia di Mario. */
 export function dispatchMessage(title: string, drivers: DispatchDriver[], splits: DispatchSplit[]): string {
   const lines = [`*${title}*`];
@@ -237,7 +243,7 @@ export function dispatchMessage(title: string, drivers: DispatchDriver[], splits
     if (mine.length === 0) continue;
     const total = mine.reduce((sum, split) => sum + split.pax, 0);
     lines.push("", `*${driver.name.toUpperCase()}* (${total} pax)`);
-    for (const split of mine) lines.push(`- ${split.loadLabel.toUpperCase()} ${split.pax}`);
+    for (const split of mine) lines.push(`- ${shortHotelName(split.loadLabel).toUpperCase()} ${split.pax}`);
   }
   return lines.join("\n");
 }

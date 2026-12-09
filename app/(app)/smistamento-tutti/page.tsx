@@ -5,7 +5,7 @@ import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import { operationalZoneFromText } from "@/lib/operational-zone";
 import {
-  DEFAULT_SEATS, boardingDifferences, hotelKey, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
+  DEFAULT_SEATS, boardingDifferences, hotelKey, shortHotelName, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
   type BoardedEntry, type DayVehicle, type RoadTimes, type DispatchDriver, type DispatchLoad, type DispatchSplit,
 } from "@/lib/collective-dispatch";
 
@@ -274,14 +274,16 @@ export default function SmistamentoPage() {
 
   return (
     <section className="page-section">
+      <div className="print:hidden">
       <PageHeader
         title="Smistamento TUTTI"
         subtitle="Arrivi collettivi: quali hotel e quanti passeggeri carica ogni autista al porto. I nomi li controlla l'assistente."
         breadcrumbs={[{ label: "Operativo", href: "/piano-giorno" }, { label: "Smistamento" }]}
       />
+      </div>
 
       {migrationMissing ? <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Per salvare va applicata la migrazione 0318.</p> : null}
-      {message ? <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{message.text}</p> : null}
+      {message ? <p className={`mb-3 rounded-lg px-3 py-2 text-sm print:hidden ${message.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{message.text}</p> : null}
 
       <SectionCard title="Arrivo" className="mb-4 print:hidden">
         <div className="flex flex-wrap items-end gap-3">
@@ -426,8 +428,7 @@ export default function SmistamentoPage() {
               <ul className="mt-1 list-disc pl-5">{differences.map((line) => <li key={line}>{line}</li>)}</ul>
             </div>
           ) : null}
-          <h2 className="mb-3 hidden text-xl font-bold print:block">{eventTitle(event)} · {date.split("-").reverse().join("/")}</h2>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 print:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 print:hidden">
             {team.map((driver) => {
               const total = check.loadByDriver.get(driver.id) ?? 0;
               const over = check.overCapacity.includes(driver.id);
@@ -458,7 +459,46 @@ export default function SmistamentoPage() {
               );
             })}
           </div>
-          {team.length === 0 ? <p className="text-sm text-slate-500">Scegli gli autisti al porto, poi premi &quot;Proponi smistamento&quot; o aggiungi gli hotel a mano.</p> : null}
+          {/* Foglio di stampa: come la griglia Excel di Mario, nomi completi. */}
+          <div className="hidden print:block">
+            <style>{`@page { size: A4 landscape; margin: 10mm; } .smist-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }`}</style>
+            <div className="smist-print">
+              <div className="mb-4 flex items-baseline justify-between border-b-2 border-slate-900 pb-1">
+                <h1 className="text-2xl font-black italic uppercase tracking-tight">Smistamento {event.time} {event.port.replace(/^porto\s+/i, "")}</h1>
+                <span className="text-sm font-semibold">{date.split("-").reverse().join("/")} · {event.company} · {boardedTotal} pax</span>
+              </div>
+              <div className="grid grid-cols-4 gap-x-5 gap-y-5">
+                {team.filter((driver) => splits.some((sp) => sp.driverId === driver.id && sp.pax > 0)).map((driver) => {
+                  const mine = splits.filter((sp) => sp.driverId === driver.id && sp.pax > 0);
+                  const total = mine.reduce((sum, sp) => sum + sp.pax, 0);
+                  const blank = Math.max(0, 4 - mine.length);
+                  return (
+                    <table key={driver.id} className="w-full break-inside-avoid border-collapse border border-slate-800 text-[13px]">
+                      <thead>
+                        <tr style={{ background: "#fde047" }}>
+                          <th className="border border-slate-800 px-2 py-1 text-left text-sm font-black uppercase">{driver.name}</th>
+                          <th className="w-12 border border-slate-800 px-2 py-1 text-right text-xs font-bold">{total}/{seatsOf(driver)}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mine.map((sp, index) => (
+                          <tr key={index}>
+                            <td className="border border-slate-800 px-2 py-1 font-bold uppercase leading-tight">{shortHotelName(sp.loadLabel)}</td>
+                            <td className="border border-slate-800 px-2 py-1 text-right text-base font-black">{sp.pax}</td>
+                          </tr>
+                        ))}
+                        {Array.from({ length: blank }).map((_, index) => (
+                          <tr key={`b${index}`}><td className="border border-slate-800 px-2 py-1">&nbsp;</td><td className="border border-slate-800" /></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  );
+                })}
+              </div>
+              {check.unassignedPax > 0 ? <p className="mt-4 text-sm font-bold">Da assegnare: {check.unassignedPax} pax</p> : null}
+            </div>
+          </div>
+          {team.length === 0 ? <p className="text-sm text-slate-500 print:hidden">Scegli gli autisti al porto, poi premi &quot;Proponi smistamento&quot; o aggiungi gli hotel a mano.</p> : null}
         </>
       )}
     </section>
