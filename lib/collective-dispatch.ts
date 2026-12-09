@@ -139,3 +139,15 @@ export function boardingDifferences(loads: EffectiveLoad[]): string[] {
       ? `${load.label}: ${load.pax} imbarcati, non prenotati su questa nave`
       : `${load.label}: ${load.pax} imbarcati su ${load.booked} prenotati`);
 }
+
+export type DayVehicle = { label: string; capacity: number | null; from: string | null; to: string | null };
+
+/**
+ * Mezzo dell'autista all'orario dell'arrivo, dalla pagina Disponibilità:
+ * quello la cui fascia oraria comprende l'orario; senza fasce il primo.
+ */
+export function vehicleAtTime(vehicles: DayVehicle[], time: string): DayVehicle | null {
+  const hhmm = time.slice(0, 5);
+  const inWindow = vehicles.find((v) => (!v.from || v.from <= hhmm) && (!v.to || hhmm <= v.to) && (v.from || v.to));
+  return inWindow ?? vehicles.find((v) => !v.from && !v.to) ?? null;
+}

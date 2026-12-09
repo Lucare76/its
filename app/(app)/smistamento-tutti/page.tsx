@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import {
-  DEFAULT_SEATS, boardingDifferences, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf,
-  type BoardedEntry, type DispatchDriver, type DispatchLoad, type DispatchSplit,
+  DEFAULT_SEATS, boardingDifferences, checkDispatch, dispatchMessage, effectiveLoads, proposeDispatch, seatsOf, vehicleAtTime,
+  type BoardedEntry, type DayVehicle, type DispatchDriver, type DispatchLoad, type DispatchSplit,
 } from "@/lib/collective-dispatch";
 
 type EventRow = { key: string; time: string; company: string; port: string; ferry_time: string; pax: number; tutti: boolean; loads: DispatchLoad[] };
-type DriverRow = { id: string; name: string; capacity: number | null; capacity_source?: string | null };
+type DriverRow = {
+  id: string; name: string; capacity: number | null; capacity_source?: string | null;
+  available?: boolean | null; day_vehicles?: DayVehicle[];
+};
 type SavedBoarded = { event_key: string; load_id: string; load_label: string; zone: string | null; boarded: number };
 type SavedSplit = { event_key: string; driver_profile_id: string; driver_name: string; capacity: number | null; load_id: string; load_label: string; pax: number };
 
@@ -120,7 +123,9 @@ export default function SmistamentoPage() {
       setTeam((current) => current.filter((d) => d.id !== driver.id));
       setSplits((current) => current.filter((s) => s.driverId !== driver.id));
     } else {
-      setTeam((current) => [...current, { id: driver.id, name: driver.name, capacity: driver.capacity }]);
+      // Posti dal mezzo assegnato in Disponibilità all'orario dell'arrivo.
+      const dayVehicle = event ? vehicleAtTime(driver.day_vehicles ?? [], event.time) : null;
+      setTeam((current) => [...current, { id: driver.id, name: driver.name, capacity: dayVehicle?.capacity ?? driver.capacity }]);
     }
   }
 
@@ -258,18 +263,21 @@ export default function SmistamentoPage() {
               <button type="button" className="mt-2 text-xs font-semibold text-blue-700 hover:underline" onClick={addManualHotel}>+ Hotel imbarcato non prenotato</button>
             </SectionCard>
             <SectionCard title={`Autisti al porto (${team.length} · ${teamSeats} posti)`}>
-              <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. I posti proposti vengono dall&apos;ultimo smistamento, dalla scheda autista o dal mezzo guidato più spesso; altrimenti {DEFAULT_SEATS}.</p>
+              <p className="mb-2 text-xs text-slate-500">Scegli chi va al porto e correggi i posti del mezzo di oggi. I posti vengono dal mezzo assegnato in Disponibilità all&apos;orario dell&apos;arrivo; se manca, dall&apos;ultimo smistamento, dalla scheda autista o dal mezzo guidato più spesso; altrimenti {DEFAULT_SEATS}. In grigio chi non è disponibile.</p>
               <div className="flex flex-wrap gap-2">
-                {allDrivers.map((d) => {
+                {[...allDrivers].sort((a, b) => (a.available === false ? 1 : 0) - (b.available === false ? 1 : 0) || a.name.localeCompare(b.name, "it")).map((d) => {
                   const member = team.find((t) => t.id === d.id);
+                  const dayVehicle = vehicleAtTime(d.day_vehicles ?? [], event.time);
+                  const off = d.available === false;
                   return (
-                    <span key={d.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs ${member ? "border-blue-300 bg-blue-50" : "border-slate-200"}`}>
+                    <span key={d.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs ${member ? "border-blue-300 bg-blue-50" : off ? "border-slate-100 bg-slate-50 text-slate-400" : "border-slate-200"}`}>
                       <label className="flex cursor-pointer items-center gap-1 font-semibold">
                         <input type="checkbox" checked={Boolean(member)} onChange={() => toggleDriver(d)} />{d.name}
                       </label>
+                      {off ? <span className="text-[10px]">non disp.</span> : dayVehicle ? <span className="text-[10px] text-slate-500">{dayVehicle.label}</span> : null}
                       {member ? (
                         <input type="number" min="1" max="120" aria-label={`Posti ${d.name}`} className="w-12 rounded border border-slate-200 px-1 text-right"
-                          title={d.capacity_source ? `Posti da: ${d.capacity_source}` : `Posti non indicati: si usano ${DEFAULT_SEATS}`}
+                          title={dayVehicle ? `Posti da Disponibilità: ${dayVehicle.label}` : d.capacity_source ? `Posti da: ${d.capacity_source}` : `Posti non indicati: si usano ${DEFAULT_SEATS}`}
                           value={member.capacity ?? ""} placeholder={String(DEFAULT_SEATS)} onChange={(e) => setSeats(d.id, e.target.value)} />
                       ) : null}
                     </span>

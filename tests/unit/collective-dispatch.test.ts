@@ -111,3 +111,18 @@ describe("imbarcati", () => {
     expect(splits.some((s) => s.loadId === "felix")).toBe(false);
   });
 });
+
+import { vehicleAtTime } from "@/lib/collective-dispatch";
+
+describe("vehicleAtTime", () => {
+  const morning = { label: "Minibus 14", capacity: 14, from: "06:00", to: "13:00" };
+  const afternoon = { label: "Bus 25", capacity: 25, from: "13:00", to: "22:00" };
+  it("sceglie il mezzo della fascia oraria dell'arrivo", () => {
+    expect(vehicleAtTime([morning, afternoon], "15:40")?.label).toBe("Bus 25");
+    expect(vehicleAtTime([morning, afternoon], "08:00")?.label).toBe("Minibus 14");
+  });
+  it("senza fasce usa il mezzo della giornata; fuori fascia nessuno", () => {
+    expect(vehicleAtTime([{ label: "Van", capacity: 8, from: null, to: null }], "15:40")?.label).toBe("Van");
+    expect(vehicleAtTime([morning], "15:40")).toBeNull();
+  });
+});
