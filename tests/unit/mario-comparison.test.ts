@@ -86,3 +86,22 @@ describe("gruppi divisi nel confronto", () => {
     expect(line.planDriver).toBe("ANDY + LEO");
   });
 });
+
+describe("ditte esterne", () => {
+  it("le righe date solo a ditte esterne escono dal confronto", async () => {
+    const { applyDriverAliases, countExternalRows, EXTERNAL_COMPANY } = await import("@/lib/mario-comparison");
+    const base = { servTime: null, pax: 2, cliente: "", da: "", a: "", imbarco: "", serv: "", nominativo: "", tutti: false, time: "10:00" };
+    const rows = [
+      { ...base, rowNumber: 1, driverRaw: "TAXIMAX", drivers: ["TAXIMAX"] },
+      { ...base, rowNumber: 2, driverRaw: "LEO TAXIMAX", drivers: ["LEO", "TAXIMAX"] },
+      { ...base, rowNumber: 3, driverRaw: "LEO", drivers: ["LEO"] },
+    ];
+    const aliases = { taximax: EXTERNAL_COMPANY, leo: "LEO" };
+    expect(countExternalRows(rows, aliases)).toBe(1);
+    expect(applyDriverAliases(rows, aliases).map((row) => row.drivers)).toEqual([[], ["LEO"], ["LEO"]]);
+    const result = compareWithMario(applyDriverAliases(rows, aliases), new Map([[1, "a"], [2, "b"], [3, "c"]]), [
+      { serviceId: "a", driver: "LEO" }, { serviceId: "b", driver: "LEO" }, { serviceId: "c", driver: "LEO" },
+    ]);
+    expect(result.comparable).toBe(2);
+  });
+});
