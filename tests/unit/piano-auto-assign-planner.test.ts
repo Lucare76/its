@@ -513,3 +513,39 @@ describe("stesso aliscafo e capienza a bordo", () => {
     expect(together).toBe(false);
   });
 });
+
+describe("ondate di Mario: stesso aliscafo diviso per lato dell'isola", () => {
+  const twoDrivers: PlannerDriver[] = [
+    { id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+    { id: "beta", name: "Beta", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+  ];
+  const snav = (id: string, hotel: string, zone: string, time = "13:30") => row({
+    service_id: id, macro_category: "ARRIVO", operational_time: time, pax: 2,
+    pickup_label: "Casamicciola", pickup_type: "porto", pickup_zone: "Casamicciola",
+    destination_label: hotel, destination_type: "hotel", destination_zone: zone,
+  });
+  const driverOf = (result: ReturnType<typeof planAutoAssignPreview>, id: string) =>
+    result.proposed_groups.find((group) => group.services.some((service) => service.service_id === id))?.driver_id;
+
+  it("Forio e Ischia dello stesso aliscafo vanno a due autisti", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      snav("colella", "Colella", "Forio"), snav("cristallo", "Cristallo", "Ischia Porto"),
+    ] });
+    expect(driverOf(result, "colella")).not.toBe(driverOf(result, "cristallo"));
+    expect(result.unplanned).toHaveLength(0);
+  });
+
+  it("due hotel di Forio dello stesso aliscafo vanno insieme", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      snav("colella", "Colella", "Forio"), snav("villa", "La Villa", "Forio", "13:35"),
+    ] });
+    expect(driverOf(result, "colella")).toBe(driverOf(result, "villa"));
+  });
+
+  it("un hotel di Casamicciola può stare con Forio", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      snav("colella", "Colella", "Forio"), snav("casa", "Hotel Casamicciola", "Casamicciola"),
+    ] });
+    expect(driverOf(result, "colella")).toBe(driverOf(result, "casa"));
+  });
+});
