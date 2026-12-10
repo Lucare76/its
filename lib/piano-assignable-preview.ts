@@ -1,3 +1,4 @@
+import { isContinentLeg } from "@/lib/continent-leg";
 import { buildDeparturePortLookup, type FerryScheduleRow } from "@/lib/ferry-schedule-port";
 import {
   resolveAssignableService,
@@ -72,6 +73,8 @@ export type AutoAssignPreviewServiceRow = {
   port_arrival: string | null;
   soft_preferences: string[];
   hard_constraints: string[];
+  /** Capo sul continente (aeroporto, Napoli porto, Pompei, Beverello; arrivi da stazione/aeroporto). */
+  continent_leg?: boolean;
 };
 
 export type AutoAssignPreviewProblemGroups = {
@@ -355,6 +358,7 @@ export function buildAutoAssignPreview(args: {
       port_arrival: resolution.port_arrival,
       soft_preferences: resolution.soft_preferences,
       hard_constraints: resolution.hard_constraints,
+      continent_leg: isContinentLeg(service),
     } satisfies AutoAssignPreviewServiceRow;
   });
 

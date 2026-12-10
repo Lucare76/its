@@ -23,6 +23,8 @@ export type PlannerDriver = {
   available_to?: string | null;
   max_vehicle_capacity?: number | null;
   vehicle_slots?: ScheduledVehicleSlot[];
+  /** Precedenza sulle coincidenze col continente (regola 4 di Mario). */
+  continent_priority?: boolean;
 };
 
 export type PlannerVehicle = {
@@ -684,7 +686,12 @@ export function planAutoAssignPreview(args: {
     const serviceTime = service.operational_time;
     const currentMin = minutes(serviceTime);
     const poolForDriver = (driver: PlannerDriver) => vehiclePoolForDriver(vehicles, driver, drivers, serviceTime);
+    // Regola 4: una coincidenza col continente non si aggancia ai giri degli altri se
+    // l'autista "coincidenze" è in turno; se non può prenderla, va agli altri come sempre.
+    const continentDriverOnDuty = Boolean(service.continent_leg) &&
+      drivers.some((item) => item.continent_priority && driverAvailable(item, serviceTime));
     const compatibleGroups = groups
+      .filter((group) => !continentDriverOnDuty || drivers.find((item) => item.id === group.driver_id)?.continent_priority)
       .map((group) => {
         const vehicle = vehicles.find((item) => item.id === group.vehicle_id);
         const driver = drivers.find((item) => item.id === group.driver_id);
@@ -807,6 +814,7 @@ export function planAutoAssignPreview(args: {
         currentMin >= previous.time + PORT_CHAIN_MIN_MINUTES && currentMin - previous.time <= PORT_CHAIN_MAX_MINUTES);
     };
     const vehicleBuffer = (item: PlannerDriver) => (chainAtPort(item) ? 0 : 20);
+    const continentFirst = (item: PlannerDriver) => Boolean(service.continent_leg && item.continent_priority);
     // Regola 3 di Mario: chi ha appena lavorato sullo stesso lato dell'isola continua lì.
     const sameSideAsBefore = (item: PlannerDriver) => {
       const side = hotelSide(service);
@@ -832,6 +840,7 @@ export function planAutoAssignPreview(args: {
         return !events.some((event) => Math.abs(event.time - currentMin) < 30);
       })
       .sort((a, b) => Number(chainAtPort(b)) - Number(chainAtPort(a)) ||
+        Number(continentFirst(b)) - Number(continentFirst(a)) ||
         Number(sameSideAsBefore(b)) - Number(sameSideAsBefore(a)) ||
         (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name));
     // Se il mezzo del primo autista è già impegnato a quell'ora, prova il successivo

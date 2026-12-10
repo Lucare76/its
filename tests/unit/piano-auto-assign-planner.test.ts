@@ -579,3 +579,35 @@ describe("pausa lunga e continuità di zona", () => {
     expect(driverOf(result, "forio2")).toBe(driverOf(result, "forio"));
   });
 });
+
+describe("regola 4: precedenza coincidenze col continente", () => {
+  const drivers3: PlannerDriver[] = [
+    { id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+    { id: "zeta", name: "Zeta", continent_priority: true, vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+  ];
+  const arrival = (id: string, time: string, continent: boolean) => row({
+    service_id: id, macro_category: "ARRIVO", operational_time: time, continent_leg: continent,
+    pickup_label: "Ischia Porto", pickup_type: "porto", pickup_zone: "Ischia Porto",
+    destination_label: "Felix", destination_type: "hotel", destination_zone: "Ischia Porto",
+  });
+  const driverOf = (result: ReturnType<typeof planAutoAssignPreview>, id: string) =>
+    result.proposed_groups.find((group) => group.services.some((service) => service.service_id === id))?.driver_id;
+
+  it("l'arrivo dalla stazione va all'autista con precedenza, anche se un altro è già al porto", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: drivers3, services: [
+      arrival("normale", "13:40", false), arrival("stazione", "13:40", true),
+    ] });
+    expect(driverOf(result, "stazione")).toBe("zeta");
+  });
+
+  it("i servizi normali non vanno per forza a lui", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: drivers3, services: [arrival("normale", "13:40", false)] });
+    expect(driverOf(result, "normale")).toBe("alfa");
+  });
+
+  it("se l'autista con precedenza non è in turno, la coincidenza va agli altri", () => {
+    const offDuty = [drivers3[0], { ...drivers3[1], available_from: "15:00", available_to: "21:00" }];
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: offDuty, services: [arrival("stazione", "13:40", true)] });
+    expect(driverOf(result, "stazione")).toBe("alfa");
+  });
+});
