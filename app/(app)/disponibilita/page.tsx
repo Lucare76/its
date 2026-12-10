@@ -132,6 +132,42 @@ export default function DisponibilitaPage() {
   const driversRef = useRef<Driver[]>([]);
   useEffect(() => { driverAvailRef.current = driverAvail; }, [driverAvail]);
   useEffect(() => { driversRef.current = drivers; }, [drivers]);
+
+  // Precedenza "coincidenze col continente" (regola di Mario per l'Assegnazione Intelligente).
+  const [continentIds, setContinentIds] = useState<Set<string>>(new Set());
+  const [continentMissing, setContinentMissing] = useState(false);
+  useEffect(() => {
+    if (!accessToken) return;
+    void fetch("/api/ops/driver-profiles/continent", { headers: { Authorization: `Bearer ${accessToken}` } })
+      .then((res) => res.json())
+      .then((json: { ids?: string[]; migration_missing?: boolean }) => {
+        setContinentIds(new Set(json.ids ?? []));
+        setContinentMissing(Boolean(json.migration_missing));
+      })
+      .catch(() => undefined);
+  }, [accessToken]);
+  async function toggleContinent(driverId: string, value: boolean) {
+    if (!accessToken) return;
+    setContinentIds((current) => {
+      const next = new Set(current);
+      if (value) next.add(driverId); else next.delete(driverId);
+      return next;
+    });
+    const res = await fetch("/api/ops/driver-profiles/continent", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ driver_id: driverId, value }),
+    });
+    if (!res.ok) {
+      setContinentIds((current) => {
+        const next = new Set(current);
+        if (value) next.delete(driverId); else next.add(driverId);
+        return next;
+      });
+      const json = await res.json().catch(() => ({}));
+      window.alert(json.error ?? "Salvataggio non riuscito.");
+    }
+  }
   const [blocks, setBlocks] = useState<TimeBlock[]>([]);
   const [commitments, setCommitments] = useState<VehicleCommitment[]>([]);
   const [confirmed, setConfirmed] = useState(false);
@@ -639,6 +675,12 @@ export default function DisponibilitaPage() {
                       <p className="text-sm font-semibold text-slate-800">{driver.full_name}</p>
                       {driver.max_vehicle_capacity ? (
                         <p className="text-xs text-slate-400">Max {driver.max_vehicle_capacity} posti</p>
+                      ) : null}
+                      {!continentMissing ? (
+                        <label className="mt-0.5 flex cursor-pointer items-center gap-1 text-[11px] text-slate-500" title="L'Assegnazione Intelligente gli dà la precedenza su aeroporto, Napoli porto, Pompei, Beverello e arrivi da stazione/aeroporto, se è libero">
+                          <input type="checkbox" className="accent-blue-600" checked={continentIds.has(driver.id)} onChange={(e) => void toggleContinent(driver.id, e.target.checked)} />
+                          Precedenza coincidenze continente
+                        </label>
                       ) : null}
                     </div>
                     <div className="text-center">

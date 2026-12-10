@@ -54,6 +54,7 @@ const OPTIONAL_SERVICE_COLUMNS = [
   "service_type_code", "transport_code", "orario_barca", "porto_bruno", "barca_compagnia",
   "ferry_details", "excursion_details", "tour_name", "pickup_time", "origin_place_type",
   "destination_place_type", "origin_place_id", "destination_place_id", "arrival_time", "departure_time",
+  "origin_label_raw", "destination_label_raw", "train_arrival_time",
 ];
 
 function missingSchemaColumn(message: string) {
@@ -186,6 +187,14 @@ export async function buildAndPersistAssignmentPlan(
   const driverNameByProfileId = new Map(driverRegistry.map((driver) => [driver.id, driver.full_name]));
   const driverNameByUserId = new Map(driverRegistry.filter((driver) => driver.user_id).map((driver) => [driver.user_id!, driver.full_name]));
 
+  // Precedenza coincidenze col continente (migrazione 0321): se la colonna manca, nessuna precedenza.
+  const continentPriorityResult = await admin
+    .from("driver_profiles")
+    .select("id, continent_priority")
+    .eq("tenant_id", args.tenantId)
+    .eq("continent_priority", true);
+  const continentPriorityIds = new Set(continentPriorityResult.error ? [] :
+    ((continentPriorityResult.data ?? []) as Array<{ id: string }>).map((row) => row.id));
   const activeDrivers: RankableDriver[] = driverRegistry
     .filter((driver) => !driver.access_suspended)
     .map((driver) => {
@@ -198,6 +207,7 @@ export async function buildAndPersistAssignmentPlan(
         available_to: availability?.available_to ?? null,
         max_vehicle_capacity: driver.max_vehicle_capacity ?? null,
         vehicle_slots: availability?.available === false ? [] : availability?.vehicle_slots,
+        continent_priority: continentPriorityIds.has(driver.id),
       };
     });
   const activeVehicles: RankableVehicle[] = ((vehiclesResult.data ?? []) as Array<{ id: string; label: string; capacity: number | null }>).map((vehicle) => ({

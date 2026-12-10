@@ -25,6 +25,7 @@ export type RankableDriver = {
   available_to?: string | null;
   max_vehicle_capacity?: number | null;
   vehicle_slots?: ScheduledVehicleSlot[];
+  continent_priority?: boolean;
 };
 
 export type RankableVehicle = {

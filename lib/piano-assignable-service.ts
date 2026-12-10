@@ -22,6 +22,9 @@ export type AssignableHotel = {
 
 export type AssignableService = {
   approval_status?: string | null;
+  origin_label_raw?: string | null;
+  destination_label_raw?: string | null;
+  train_arrival_time?: string | null;
   id: string;
   time?: string | null;
   time_from?: string | null;
