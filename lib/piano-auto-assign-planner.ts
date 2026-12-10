@@ -193,6 +193,9 @@ function macroCompatible(a: AssignableMacroCategory, b: AssignableMacroCategory)
   return false;
 }
 
+/** Clienti ritirati da meno di questo tempo sono ancora a bordo (capienza). */
+const ON_BOARD_WINDOW_MINUTES = 45;
+
 function evaluateAppend(group: PlannerProposedGroup, service: AutoAssignPreviewServiceRow, vehicle: PlannerVehicle): CandidateEvaluation {
   const last = group.services[group.services.length - 1];
   if (!last?.operational_time || !service.operational_time) {
@@ -203,10 +206,18 @@ function evaluateAppend(group: PlannerProposedGroup, service: AutoAssignPreviewS
   const samePickupBatch = last.macro_category === service.macro_category
     && sameText(last.pickup_label, service.pickup_label)
     && ["PARTENZA", "ARRIVO", "NAVETTA", "ESCURSIONE"].includes(service.macro_category);
+  // Stesso punto di ritiro (es. arrivi dello stesso aliscafo): si caricano insieme, nessun margine.
   const buffer = samePickupBatch
-    ? { minutes: 5, warning: null }
+    ? { minutes: 0, warning: null }
     : estimateTravelBuffer(last, service);
-  const totalPax = group.total_pax + (service.pax ?? 0);
+  // A bordo ci sono solo i clienti dei ritiri recenti: quelli di ore prima sono già scesi.
+  const serviceMin = minutes(service.operational_time);
+  const onBoardPax = group.services
+    // Le escursioni durano ore: i loro clienti restano a bordo.
+    .filter((item) => item.macro_category === "ESCURSIONE" || service.macro_category === "ESCURSIONE" ||
+      (item.operational_time && serviceMin - minutes(item.operational_time) < ON_BOARD_WINDOW_MINUTES))
+    .reduce((sum, item) => sum + (item.pax ?? 0), 0);
+  const totalPax = onBoardPax + (service.pax ?? 0);
   const warnings = buffer.warning ? [buffer.warning] : [];
   const explanation: string[] = [];
   let score = 0;
