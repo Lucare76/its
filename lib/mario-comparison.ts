@@ -193,8 +193,21 @@ export function autoDriverAliases(excelNames: string[], gestionaleNames: string[
 }
 
 /** Sostituisce i nomi dell'Excel con quelli del gestionale secondo gli alias. */
+/** Valore dell'abbinamento per una ditta esterna: quei servizi escono dal confronto. */
+export const EXTERNAL_COMPANY = "__ditta_esterna__";
+
 export function applyDriverAliases(rows: MarioRow[], aliases: Record<string, string | null>): MarioRow[] {
-  return rows.map((row) => ({ ...row, drivers: row.drivers.map((d) => aliases[normText(d)] ?? d) }));
+  return rows.map((row) => ({
+    ...row,
+    // Le ditte esterne si tolgono: una riga solo esterna resta senza autisti e non si confronta,
+    // ma il suo servizio viene comunque abbinato (così non finisce tra quelli "non in lista").
+    drivers: row.drivers.map((d) => aliases[normText(d)] ?? d).filter((d) => d !== EXTERNAL_COMPANY),
+  }));
+}
+
+export function countExternalRows(rows: MarioRow[], aliases: Record<string, string | null>) {
+  return rows.filter((row) => !row.tutti && row.drivers.length > 0 &&
+    row.drivers.every((d) => aliases[normText(d)] === EXTERNAL_COMPANY)).length;
 }
 
 export type ComparisonLine = {

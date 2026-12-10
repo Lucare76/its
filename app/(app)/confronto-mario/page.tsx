@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
 import { GiornataPerAutista, type ExtraPlanService, type GiornataLine } from "./giornata-per-autista";
-import { applyDriverAliases, autoDriverAliases, normText, parseMarioSheet, type MarioRow } from "@/lib/mario-comparison";
+import { EXTERNAL_COMPANY, countExternalRows, applyDriverAliases, autoDriverAliases, normText, parseMarioSheet, type MarioRow } from "@/lib/mario-comparison";
 
 type Line = {
   row: MarioRow; serviceId: string | null; planDriver: string | null; equivalentDriver: string | null;
@@ -162,12 +162,14 @@ export default function ConfrontoMarioPage() {
                   {name}
                   <select className="input-saas mt-1 block w-full" value={value} onChange={(e) => setAlias(name, e.target.value)}>
                     <option value="">— scegli —</option>
+                    <option value={EXTERNAL_COMPANY}>Ditta esterna (escludi dal confronto)</option>
                     {drivers.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
                 </label>
               );
             })}
           </div>
+          {countExternalRows(rows, aliases) > 0 ? <p className="mt-2 text-xs text-slate-500">{countExternalRows(rows, aliases)} righe date a ditte esterne: escluse dal confronto.</p> : null}
           {missingAliases.length > 0 ? <p className="mt-2 text-xs font-semibold text-amber-800">Da abbinare: {missingAliases.join(", ")}. Senza abbinamento quei servizi non risultano mai &quot;stesso autista&quot;.</p> : null}
         </SectionCard>
       ) : null}
