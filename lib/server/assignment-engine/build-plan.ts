@@ -19,6 +19,7 @@
  * giornata da ~400 servizi questo evita di riscrivere 400 righe per la
  * modifica di un singolo servizio.
  */
+import type { FerryScheduleRow } from "@/lib/ferry-schedule-port";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   buildAutoAssignPreview,
@@ -125,6 +126,7 @@ export async function buildAndPersistAssignmentPlan(
     driverAvailabilityResult,
     vehicleAvailabilityResult,
     availabilityConfirmationResult,
+    ferrySchedulesResult,
   ] = await Promise.all([
     admin.from("hotels").select("id, name, city, zone, lat, lng").eq("tenant_id", args.tenantId),
     admin.from("trip_groups").select("id, status").eq("tenant_id", args.tenantId).eq("date", args.date).eq("status", "active").limit(3000),
@@ -141,6 +143,7 @@ export async function buildAndPersistAssignmentPlan(
     admin.from("driver_daily_availability").select("driver_profile_id, available, available_from, available_to, vehicle_1_id, vehicle_1_from, vehicle_1_to, vehicle_2_id, vehicle_2_from, vehicle_2_to").eq("tenant_id", args.tenantId).eq("date", args.date),
     admin.from("vehicle_daily_availability").select("vehicle_id, available").eq("tenant_id", args.tenantId).eq("date", args.date),
     admin.from("daily_availability_confirmations").select("confirmed").eq("tenant_id", args.tenantId).eq("date", args.date).maybeSingle(),
+    admin.from("ferry_schedules").select("company, departure_port, departure_time, direction, days_of_week, valid_from, valid_to").eq("direction", "ischia_to_mainland").limit(2000),
   ]);
 
   const loadErrors = [
@@ -161,6 +164,8 @@ export async function buildAndPersistAssignmentPlan(
     hotels: (hotelsResult.data ?? []) as AutoAssignPreviewHotel[],
     assignments: (assignmentsResult.data ?? []) as AutoAssignPreviewAssignment[],
     tripGroups: (tripGroupsResult.data ?? []) as AutoAssignPreviewTripGroup[],
+    // Orari ufficiali: se non leggibili si usa la regola di riserva sul porto.
+    ferrySchedules: ferrySchedulesResult.error ? [] : (ferrySchedulesResult.data ?? []) as FerryScheduleRow[],
   });
 
   const driverAvailabilityById = new Map(

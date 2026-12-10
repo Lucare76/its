@@ -54,6 +54,8 @@ export type AssignableService = {
 
 export type ResolveAssignableContext = {
   hotel?: AssignableHotel;
+  /** Porto d'imbarco dall'orario ufficiale (ferry_schedules) per compagnia + ora; null se non trovato o ambiguo. */
+  departurePortFromSchedule?: (company: string, departureTime: string) => string | null;
   is_locked_assignment?: boolean;
 };
 
@@ -656,8 +658,11 @@ export function resolveAssignableService(
 
   if (macro === "PARTENZA") {
     const pickup = hotel ?? clean(service.meeting_point);
-    const presumed = portDeparture ? null : presumedDeparturePort(service, ferryCompany);
-    const destination = portDeparture ?? presumed?.port ?? null;
+    const scheduled = !portDeparture && ferryCompany && ferryDepTime
+      ? context?.departurePortFromSchedule?.(ferryCompany, ferryDepTime) ?? null
+      : null;
+    const presumed = portDeparture || scheduled ? null : presumedDeparturePort(service, ferryCompany);
+    const destination = portDeparture ?? scheduled ?? presumed?.port ?? null;
     const reviewReasons = [
       destination ? null : "Porto imbarco non determinato",
     ].filter(Boolean) as string[];

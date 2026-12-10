@@ -791,3 +791,14 @@ describe("porto d'imbarco presunto (partenze senza porto)", () => {
     expect(presumedDeparturePort({ ...base }, null)).toBeNull();
   });
 });
+
+describe("porto d'imbarco dagli orari ufficiali nel resolver", () => {
+  it("l'orario ufficiale vince sulla regola di riserva", () => {
+    const result = resolveAssignableService(
+      { id: "s2", direction: "departure", pax: 2, pickup_hotel: "09:00", booking_service_kind: "formula_medmar", service_type_code: "ferry_transfer", meeting_point: "LA VILLA", barca_compagnia: "Medmar", orario_barca: "10:10" },
+      { hotel: { name: "LA VILLA", zone: "Forio" }, departurePortFromSchedule: (company, time) => (company === "Medmar" && time === "10:10" ? "Casamicciola" : null) },
+    );
+    expect(result.port_departure).toBe("Casamicciola");
+    expect(result.soft_preferences).not.toContain("porto_presunto");
+  });
+});
