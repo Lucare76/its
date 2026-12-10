@@ -2,7 +2,9 @@
  * Servizio con un capo sul continente che Mario affida di preferenza all'autista
  * "coincidenze": partenze verso aeroporto, Napoli porto, Pompei, Beverello (non la
  * stazione: quelle sono le ondate formula del mattino) e arrivi da stazione o aeroporto.
- * Legge prima i campi appositi, poi il "Da: … | A: …" delle note di import.
+ * Guarda sia i campi origine/destinazione originali sia il "Da: … | A: …" delle note di
+ * import: i campi spesso contengono solo il porto dell'isola, il capo sul continente
+ * è nelle note.
  */
 export type ContinentLegInput = {
   direction?: string | null;
@@ -26,11 +28,11 @@ const norm = (value: string | null | undefined) =>
 export function isContinentLeg(service: ContinentLegInput) {
   const direction = norm(service.direction);
   if (direction === "departure") {
-    return DEPARTURE_TARGET.test(norm(service.destination_label_raw ?? noteField(service.notes, "A")));
+    return DEPARTURE_TARGET.test(norm(service.destination_label_raw)) || DEPARTURE_TARGET.test(norm(noteField(service.notes, "A")));
   }
   if (direction === "arrival") {
     if (service.train_arrival_time) return true;
-    return ARRIVAL_SOURCE.test(norm(service.origin_label_raw ?? noteField(service.notes, "Da")));
+    return ARRIVAL_SOURCE.test(norm(service.origin_label_raw)) || ARRIVAL_SOURCE.test(norm(noteField(service.notes, "Da")));
   }
   return false;
 }
