@@ -660,3 +660,35 @@ describe("regola 5: gruppi grandi divisi su più mezzi (proposta)", () => {
     expect(result.unplanned.find((item) => item.service_id === "gruppo")?.split).toBeUndefined();
   });
 });
+
+describe("regola 5: divisione come Mario", () => {
+  const fleet: PlannerVehicle[] = [
+    { id: "v404", label: "MERCEDES 0404", capacity: 40 },
+    { id: "iveco", label: "26 IVECO", capacity: 26 },
+    { id: "navarra", label: "25 NAVARRA", capacity: 25 },
+    { id: "maxi", label: "DUCATO MAXI", capacity: 14 },
+    { id: "vito", label: "VITO LONG", capacity: 8 },
+  ];
+  const crew: PlannerDriver[] = fleet.map((vehicle, index) => ({ id: `d${index}`, name: vehicle.label, vehicle_slots: [{ vehicleId: vehicle.id, from: null, to: null }] }));
+  const split = (pax: number) => planAutoAssignPreview({ availability_confirmed: true, vehicles: fleet, drivers: crew, services: [row({
+    service_id: "g", macro_category: "ARRIVO", operational_time: "10:00", pax, capacity_required: pax,
+    pickup_label: "Ischia Porto", pickup_type: "porto", pickup_zone: "Ischia Porto", destination_label: "Villa Svizzera", destination_type: "hotel", destination_zone: "Lacco Ameno",
+  })] }).unplanned[0]?.split?.map((part) => [part.vehicle_label, part.pax]);
+
+  it("44 persone: 25 + 14 + 8, senza il 404", () => {
+    expect(split(44)).toEqual([["25 NAVARRA", 25], ["DUCATO MAXI", 14], ["VITO LONG", 5]]);
+  });
+  it("48 persone: 26 + 14 + 8", () => {
+    expect(split(48)).toEqual([["26 IVECO", 26], ["DUCATO MAXI", 14], ["VITO LONG", 8]]);
+  });
+  it("27 persone senza il 404 libero: due mezzi", () => {
+    const noBig = planAutoAssignPreview({ availability_confirmed: true, vehicles: fleet.slice(1), drivers: crew.slice(1), services: [row({
+      service_id: "g", macro_category: "ARRIVO", operational_time: "12:00", pax: 27, capacity_required: 27,
+      pickup_label: "Ischia Porto", pickup_type: "porto", pickup_zone: "Ischia Porto", destination_label: "San Lorenzo", destination_type: "hotel", destination_zone: "Ischia Porto",
+    })] }).unplanned[0]?.split;
+    expect(noBig?.length).toBe(2);
+  });
+  it("il 404 solo se senza non basta", () => {
+    expect(split(80)?.map(([label]) => label)).toContain("MERCEDES 0404");
+  });
+});

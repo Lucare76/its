@@ -244,6 +244,11 @@ function sidesConflict(a: WaveService, b: WaveService) {
   return (left === "west" && right === "east") || (left === "east" && right === "west");
 }
 
+/** Gruppi divisi: mezzi "grandi" usati solo se indispensabili, massimo mezzi, costo per mezzo. */
+const BIG_VEHICLE_SEATS = 26;
+const GROUP_SPLIT_MAX_VEHICLES = 5;
+const GROUP_SPLIT_VEHICLE_COST = 2.5;
+
 /** Oltre questa pausa un servizio non si aggancia al giro precedente. */
 const LONG_PAUSE_MINUTES = 60;
 /** Entro questo tempo l'autista è ancora "in zona" per la continuità di Mario. */
@@ -835,18 +840,40 @@ export function planAutoAssignPreview(args: {
         })
         .filter((value): value is { driver: PlannerDriver; vehicle: PlannerVehicle } => value !== null)
         .sort((a, b) => (b.vehicle.capacity ?? 0) - (a.vehicle.capacity ?? 0));
-      const used = new Set<string>();
-      const parts: PlannerSplitPart[] = [];
-      let remaining = service.pax ?? 0;
-      for (const { driver: item, vehicle: candidate } of free) {
-        if (remaining <= 0) break;
-        if (used.has(candidate.id) || !(candidate.capacity ?? 0)) continue;
-        used.add(candidate.id);
-        const pax = Math.min(candidate.capacity ?? 0, remaining);
-        parts.push({ driver_id: item.id, driver_name: item.name, vehicle_id: candidate.id, vehicle_label: candidate.label, pax });
-        remaining -= pax;
-      }
-      return remaining <= 0 && parts.length >= 2 ? parts : null;
+      // Un mezzo per autista, niente doppioni. Come Mario: prima senza i mezzi grandi
+      // (oltre 26 posti), poi la combinazione con meno posti vuoti e pochi mezzi
+      // (costo = posti vuoti + 2,5 per mezzo; es. 44 pax -> 25 + 14 + 8, 48 -> 26 + 14 + 8).
+      const seen = new Set<string>();
+      const options = free.filter(({ vehicle: candidate }) => {
+        if (seen.has(candidate.id) || !(candidate.capacity ?? 0)) return false;
+        seen.add(candidate.id);
+        return true;
+      }).slice(0, 12);
+      const pax = service.pax ?? 0;
+      const best = (pool: typeof options) => {
+        let chosen: typeof options | null = null;
+        let chosenCost = Number.POSITIVE_INFINITY;
+        const total = pool.length;
+        for (let mask = 1; mask < 1 << total; mask += 1) {
+          const picked = pool.filter((_, index) => mask & (1 << index));
+          if (picked.length < 2 || picked.length > GROUP_SPLIT_MAX_VEHICLES) continue;
+          const seats = picked.reduce((sum, option) => sum + (option.vehicle.capacity ?? 0), 0);
+          if (seats < pax) continue;
+          const cost = seats - pax + GROUP_SPLIT_VEHICLE_COST * picked.length;
+          if (cost < chosenCost) { chosen = picked; chosenCost = cost; }
+        }
+        return chosen;
+      };
+      const picked = best(options.filter((option) => (option.vehicle.capacity ?? 0) <= BIG_VEHICLE_SEATS)) ?? best(options);
+      if (!picked) return null;
+      let remaining = pax;
+      return [...picked]
+        .sort((a, b) => (b.vehicle.capacity ?? 0) - (a.vehicle.capacity ?? 0))
+        .map(({ driver: item, vehicle: candidate }) => {
+          const share = Math.min(candidate.capacity ?? 0, remaining);
+          remaining -= share;
+          return { driver_id: item.id, driver_name: item.name, vehicle_id: candidate.id, vehicle_label: candidate.label, pax: share };
+        });
     };
     const continentFirst = (item: PlannerDriver) => Boolean(service.continent_leg && item.continent_priority);
     // Regola 3 di Mario: chi ha appena lavorato sullo stesso lato dell'isola continua lì.
