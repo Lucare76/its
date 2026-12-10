@@ -631,3 +631,32 @@ describe("ondata di partenze con più hotel", () => {
     expect(plan.proposed_groups[0].total_pax).toBe(9);
   });
 });
+
+describe("regola 5: gruppi grandi divisi su più mezzi (proposta)", () => {
+  const threeDrivers: PlannerDriver[] = [
+    { id: "a", name: "Andy", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+    { id: "b", name: "Bruno", vehicle_slots: [{ vehicleId: "bus25", from: null, to: null }] },
+    { id: "c", name: "Carla", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+  ];
+  const group = (pax: number) => row({ service_id: "gruppo", macro_category: "ARRIVO", operational_time: "12:30", pax, capacity_required: pax,
+    pickup_label: "Ischia Porto", pickup_type: "porto", pickup_zone: "Ischia Porto", destination_label: "Cristallo", destination_type: "hotel", destination_zone: "Ischia Porto" });
+
+  it("44 persone: proposta su più mezzi, dal più grande, senza autista unico", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: threeDrivers, services: [group(44)] });
+    const entry = result.unplanned.find((item) => item.service_id === "gruppo");
+    expect(entry?.split?.map((part) => [part.driver_name, part.pax])).toEqual([["Bruno", 25], ["Andy", 14], ["Carla", 5]]);
+    expect(result.proposed_groups).toHaveLength(0);
+  });
+
+  it("i mezzi del gruppo diviso non prendono altri servizi alla stessa ora", () => {
+    const other = row({ service_id: "altro", macro_category: "ARRIVO", operational_time: "12:40", pax: 2,
+      pickup_label: "Casamicciola", pickup_type: "porto", pickup_zone: "Casamicciola", destination_label: "Colella", destination_type: "hotel", destination_zone: "Forio" });
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: threeDrivers, services: [group(44), other] });
+    expect(result.proposed_groups.some((g) => g.services.some((s) => s.service_id === "altro"))).toBe(false);
+  });
+
+  it("se i mezzi liberi non bastano non propone divisioni", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: threeDrivers, services: [group(60)] });
+    expect(result.unplanned.find((item) => item.service_id === "gruppo")?.split).toBeUndefined();
+  });
+});

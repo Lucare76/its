@@ -66,3 +66,23 @@ describe("compareWithMario", () => {
     expect(result.lines.find((l) => l.serviceId === "s1")?.sameGiro).toBe(true);
   });
 });
+
+describe("gruppi divisi nel confronto", () => {
+  it("riga di Mario su più autisti e gruppo diviso nel piano: stesso autista e stesso giro", () => {
+    const rows = [
+      { rowNumber: 1, driverRaw: "ANDY LEO", drivers: ["ANDY", "LEO"], time: "12:30", servTime: null, pax: 44, cliente: "", da: "porto", a: "cristallo", imbarco: "", serv: "", nominativo: "GRUPPO", tutti: false },
+      { rowNumber: 2, driverRaw: "ANDY", drivers: ["ANDY"], time: "09:00", servTime: null, pax: 2, cliente: "", da: "a", a: "b", imbarco: "", serv: "", nominativo: "X", tutti: false },
+      { rowNumber: 3, driverRaw: "LEO", drivers: ["LEO"], time: "10:00", servTime: null, pax: 2, cliente: "", da: "a", a: "b", imbarco: "", serv: "", nominativo: "Y", tutti: false },
+    ];
+    const matches = new Map([[1, "g"], [2, "x"], [3, "y"]]);
+    const result = compareWithMario(rows, matches, [
+      { serviceId: "g", driver: null, drivers: ["ANDY", "LEO"] },
+      { serviceId: "x", driver: "ANDY" },
+      { serviceId: "y", driver: "LEO" },
+    ]);
+    const line = result.lines.find((item) => item.row.rowNumber === 1)!;
+    expect(line.sameDriver).toBe(true);
+    expect(line.sameGiro).toBe(true);
+    expect(line.planDriver).toBe("ANDY + LEO");
+  });
+});

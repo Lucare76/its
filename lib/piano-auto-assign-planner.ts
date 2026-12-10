@@ -73,9 +73,18 @@ export type PlannerProposedGroup = {
   warnings: string[];
 };
 
+/** Parte di un gruppo grande diviso su più mezzi (regola 5 di Mario): solo proposta. */
+export type PlannerSplitPart = {
+  driver_id: string;
+  driver_name: string;
+  vehicle_id: string;
+  vehicle_label: string;
+  pax: number;
+};
+
 export type PlannerResult = {
   proposed_groups: PlannerProposedGroup[];
-  unplanned: Array<{ service_id: string; customer_name: string | null; reason: string }>;
+  unplanned: Array<{ service_id: string; customer_name: string | null; reason: string; split?: PlannerSplitPart[] }>;
   conflicts: Array<{ service_id: string; conflict_type: string; reason: string }>;
   protected_locked: Array<{
     service_id: string;
@@ -814,6 +823,31 @@ export function planAutoAssignPreview(args: {
         currentMin >= previous.time + PORT_CHAIN_MIN_MINUTES && currentMin - previous.time <= PORT_CHAIN_MAX_MINUTES);
     };
     const vehicleBuffer = (item: PlannerDriver) => (chainAtPort(item) ? 0 : 20);
+    const proposeGroupSplit = (candidates: PlannerDriver[]): PlannerSplitPart[] | null => {
+      const free = candidates
+        .filter((item) => !(driverEvents.get(item.id) ?? []).some((event) => Math.abs(event.time - currentMin) < 30))
+        .map((item) => {
+          const usable = poolForNewGroup(item)
+            .filter((candidate) => driverCanUseVehicle(item, candidate) &&
+              smallestVehicleAvailableAt([candidate], 1, vehicleTimeline, service.operational_time!, item, 30, vehicleBuffer(item)) !== null)
+            .sort((a, b) => (b.capacity ?? 0) - (a.capacity ?? 0));
+          return usable[0] ? { driver: item, vehicle: usable[0] } : null;
+        })
+        .filter((value): value is { driver: PlannerDriver; vehicle: PlannerVehicle } => value !== null)
+        .sort((a, b) => (b.vehicle.capacity ?? 0) - (a.vehicle.capacity ?? 0));
+      const used = new Set<string>();
+      const parts: PlannerSplitPart[] = [];
+      let remaining = service.pax ?? 0;
+      for (const { driver: item, vehicle: candidate } of free) {
+        if (remaining <= 0) break;
+        if (used.has(candidate.id) || !(candidate.capacity ?? 0)) continue;
+        used.add(candidate.id);
+        const pax = Math.min(candidate.capacity ?? 0, remaining);
+        parts.push({ driver_id: item.id, driver_name: item.name, vehicle_id: candidate.id, vehicle_label: candidate.label, pax });
+        remaining -= pax;
+      }
+      return remaining <= 0 && parts.length >= 2 ? parts : null;
+    };
     const continentFirst = (item: PlannerDriver) => Boolean(service.continent_leg && item.continent_priority);
     // Regola 3 di Mario: chi ha appena lavorato sullo stesso lato dell'isola continua lì.
     const sameSideAsBefore = (item: PlannerDriver) => {
@@ -851,6 +885,32 @@ export function planAutoAssignPreview(args: {
 
     if (!driver) {
       const timeAvailableDrivers = drivers.filter((item) => driverAvailable(item, service.operational_time!));
+      // Regola 5 di Mario: un gruppo che non entra in nessun mezzo si divide su più mezzi
+      // liberi a quell'ora. È solo una proposta (un servizio ha un solo autista), ma i mezzi
+      // vengono occupati così il piano non dà a quegli autisti altri servizi in conflitto.
+      const split = (service.pax ?? 0) > 0 ? proposeGroupSplit(timeAvailableDrivers) : null;
+      if (split) {
+        const label = split.map((part) => `${part.driver_name} ${part.pax} (${part.vehicle_label})`).join(" + ");
+        const reason = `Gruppo da dividere su ${split.length} mezzi: ${label}`;
+        for (const part of split) {
+          driverEvents.set(part.driver_id, [
+            ...(driverEvents.get(part.driver_id) ?? []),
+            { time: currentMin, zone: serviceEndZone(service), driverId: part.driver_id, missionId: `split-${service.service_id}` },
+          ]);
+          const keyInfo = vehicleResourceKey({ id: part.vehicle_id, label: part.vehicle_label });
+          if (keyInfo.key) vehicleTimeline.set(keyInfo.key, [
+            ...(vehicleTimeline.get(keyInfo.key) ?? []),
+            {
+              missionId: `split-${service.service_id}`, start_min: currentMin, end_min: currentMin + 30,
+              driver_id: part.driver_id, driver_name: part.driver_name, vehicle_id: part.vehicle_id,
+              vehicle_label: part.vehicle_label, warning: keyInfo.warning,
+            },
+          ]);
+        }
+        conflicts.push({ service_id: service.service_id, conflict_type: "group_split", reason });
+        unplanned.push({ service_id: service.service_id, customer_name: service.customer_name, reason, split });
+        continue;
+      }
       const reason = timeAvailableDrivers.length > 0
         ? "Nessun mezzo disponibile compatibile con abilitazione autista e capienza"
         : "Nessun autista disponibile nella finestra operativa";

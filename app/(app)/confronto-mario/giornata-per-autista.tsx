@@ -21,6 +21,9 @@ type PlanEntry = {
 };
 
 const timeKey = (value: string | null | undefined) => (value ?? "").slice(0, 5) || "--:--";
+/** Un gruppo diviso ha più autisti del piano, scritti "A + B". */
+const planNames = (value: string | null | undefined) => (value ? value.split(" + ") : []);
+const hasPlanDriver = (value: string | null | undefined, driver: string) => planNames(value).includes(driver);
 
 /**
  * Giornata per autista affiancata: a sinistra i servizi che Mario dà all'autista,
@@ -39,7 +42,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
   }, [lines]);
   const planDrivers = useMemo(() => {
     const names = new Set<string>();
-    for (const line of lines) if (line.planDriver) names.add(line.planDriver);
+    for (const line of lines) for (const name of planNames(line.planDriver)) names.add(name);
     for (const extra of extraPlan) if (extra.driver) names.add(extra.driver);
     return [...names].sort((a, b) => a.localeCompare(b, "it"));
   }, [lines, extraPlan]);
@@ -56,7 +59,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
   function planColumn(planDriver: string): PlanEntry[] {
     if (!planDriver) return [];
     const fromLines: PlanEntry[] = lines
-      .filter((line) => line.planDriver === planDriver)
+      .filter((line) => hasPlanDriver(line.planDriver, planDriver))
       .map((line) => ({
         key: `l${line.row.rowNumber}`,
         time: timeKey(line.service?.time ?? line.row.time),
@@ -92,7 +95,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
         const left = marioColumn(marioKey);
         const right = planColumn(planDriver);
         const vehicles = [...new Set(right.map((entry) => entry.vehicle).filter(Boolean))];
-        const shared = left.filter((line) => planDriver && line.planDriver === planDriver).length;
+        const shared = left.filter((line) => planDriver && hasPlanDriver(line.planDriver, planDriver)).length;
         return (
           <div key={marioKey} className="rounded-xl border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-2">
@@ -108,7 +111,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
             <div className="grid gap-0 md:grid-cols-2">
               <ul className="divide-y divide-slate-100 border-slate-100 text-sm md:border-r">
                 {left.map((line) => {
-                  const together = Boolean(planDriver && line.planDriver === planDriver);
+                  const together = Boolean(planDriver && hasPlanDriver(line.planDriver, planDriver));
                   return (
                     <li key={line.row.rowNumber} className={`flex gap-2 px-3 py-1.5 ${together ? "bg-emerald-50" : ""}`}>
                       <span className="w-11 shrink-0 font-semibold">{timeKey(line.row.time)}</span>
