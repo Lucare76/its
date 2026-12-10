@@ -450,3 +450,37 @@ describe("scelta autista con mezzo impegnato", () => {
     expect(group?.driver_id).toBe("beta");
   });
 });
+
+describe("catena partenza -> arrivo dallo stesso porto", () => {
+  const twoDrivers: PlannerDriver[] = [
+    { id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+    { id: "beta", name: "Beta", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+  ];
+  const departure = row({ service_id: "partenza", operational_time: "13:00", pickup_label: "Isola Verde", pickup_zone: "Forio", destination_label: "Casamicciola", destination_zone: "Casamicciola" });
+  const arrival = (overrides: Partial<AutoAssignPreviewServiceRow>) => row({
+    service_id: "arrivo", macro_category: "ARRIVO", operational_time: "13:30",
+    pickup_label: "Casamicciola", pickup_type: "porto", pickup_zone: "Casamicciola",
+    destination_label: "Felix", destination_type: "hotel", destination_zone: "Ischia Porto", ...overrides,
+  });
+  const driverOf = (result: ReturnType<typeof planAutoAssignPreview>, id: string) =>
+    result.proposed_groups.find((group) => group.services.some((service) => service.service_id === id))?.driver_id;
+
+  it("l'autista che ha lasciato la partenza al porto prende l'arrivo, anche se un altro ha meno servizi", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [departure, arrival({})] });
+    expect(driverOf(result, "partenza")).toBe("alfa");
+    expect(driverOf(result, "arrivo")).toBe("alfa");
+  });
+
+  it("arrivo da un altro porto: nessuna catena", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      departure, arrival({ pickup_label: "Ischia Porto", pickup_zone: "Ischia Porto" }),
+    ] });
+    expect(driverOf(result, "arrivo")).toBe("beta");
+  });
+
+  it("con un solo autista l'arrivo 30 minuti dopo non resta scoperto", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: [twoDrivers[0]], services: [departure, arrival({})] });
+    expect(driverOf(result, "arrivo")).toBe("alfa");
+    expect(result.unplanned).toHaveLength(0);
+  });
+});
