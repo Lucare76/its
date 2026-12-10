@@ -1,3 +1,4 @@
+import { buildDeparturePortLookup, type FerryScheduleRow } from "@/lib/ferry-schedule-port";
 import {
   resolveAssignableService,
   type AssignableMacroCategory,
@@ -302,7 +303,9 @@ export function buildAutoAssignPreview(args: {
   hotels: AutoAssignPreviewHotel[];
   assignments: AutoAssignPreviewAssignment[];
   tripGroups?: AutoAssignPreviewTripGroup[];
+  ferrySchedules?: FerryScheduleRow[];
 }): AutoAssignPreviewResult {
+  const departurePortFromSchedule = args.ferrySchedules?.length ? buildDeparturePortLookup(args.ferrySchedules, args.date) : undefined;
   const mode = args.mode ?? "all";
   const hotelMap = new Map(args.hotels.map((hotel) => [hotel.id, hotel]));
   const activeGroupIds = new Set((args.tripGroups ?? []).map((group) => group.id));
@@ -319,6 +322,7 @@ export function buildAutoAssignPreview(args: {
     const alreadyAssigned = Boolean(assignment?.group_id && groupIsActive);
     const resolution = resolveAssignableService(service, {
       hotel: service.hotel_id ? hotelMap.get(service.hotel_id) ?? null : null,
+      departurePortFromSchedule,
     });
     const baseAssignable = resolution.assignable && !isLocked && !alreadyAssigned && confidenceScore(resolution) >= 80;
     return {

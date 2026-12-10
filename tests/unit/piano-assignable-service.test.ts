@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  presumedDeparturePort,
   resolveAssignableService,
   type AssignableService,
 } from "@/lib/piano-assignable-service";
@@ -64,7 +65,7 @@ describe("resolveAssignableService", () => {
     expect(result.destination_label).toBe("FELIX");
   });
 
-  it("does not treat La Villa as a real port for Medmar departure", () => {
+  it("does not treat La Villa as a real port: Medmar departure gets Ischia Porto presunto", () => {
     const result = resolveAssignableService(
       service({
         customer_name: "Cazzanti Ivano",
@@ -79,14 +80,14 @@ describe("resolveAssignableService", () => {
     );
 
     expect(result.macro_category).toBe("PARTENZA");
-    expect(result.assignable).toBe(false);
-    expect(result.needs_review).toBe(true);
-    expect(result.review_reasons).toContain("Porto imbarco non determinato");
-    expect(result.port_departure).toBeNull();
-    expect(result.destination_label).toBe("Porto da verificare");
+    expect(result.needs_review).toBe(false);
+    expect(result.review_reasons).not.toContain("Porto imbarco non determinato");
+    expect(result.port_departure).toBe("Ischia Porto");
+    expect(result.destination_label).toBe("Ischia Porto");
+    expect(result.soft_preferences).toContain("porto_presunto");
   });
 
-  it("does not treat Re Ferdinando as a real port for SNAV departure", () => {
+  it("does not treat Re Ferdinando as a real port: SNAV departs from Casamicciola", () => {
     const result = resolveAssignableService(
       service({
         customer_name: "SNAV CLIENT",
@@ -101,9 +102,9 @@ describe("resolveAssignableService", () => {
     );
 
     expect(result.macro_category).toBe("PARTENZA");
-    expect(result.needs_review).toBe(true);
-    expect(result.review_reasons).toContain("Porto imbarco non determinato");
-    expect(result.port_departure).toBeNull();
+    expect(result.review_reasons).not.toContain("Porto imbarco non determinato");
+    expect(result.port_departure).toBe("Casamicciola");
+    expect(result.soft_preferences).not.toContain("porto_presunto");
   });
 
   it("blocks airport arrival with only flight data", () => {
@@ -767,4 +768,37 @@ it("keeps Napoli hotels out of island assignment despite a stale island zone", (
   expect(resolution.assignable).toBe(false);
   expect(resolution.hard_constraints).toContain("mainland_hotel");
   expect(resolution.review_reasons.join(" ")).toContain("terraferma");
+});
+
+describe("porto d'imbarco presunto (partenze senza porto)", () => {
+  const base = { id: "s1", direction: "departure", pax: 2, pickup_time: "08:30", booking_service_kind: "transfer_port_hotel" };
+  it("SNAV parte da Casamicciola, dato certo", () => {
+    expect(presumedDeparturePort({ ...base, barca_compagnia: "Snav" }, "SNAV")).toEqual({ port: "Casamicciola", presumed: false });
+  });
+  it("Medmar, Caremar e Alilauro senza porto: Ischia Porto presunto", () => {
+    for (const company of ["Medmar", "Caremar", "Alilauro"]) {
+      expect(presumedDeparturePort({ ...base }, company)).toEqual({ port: "Ischia Porto", presumed: true });
+    }
+  });
+  it("porto scritto nel servizio vince sulla compagnia", () => {
+    expect(presumedDeparturePort({ ...base, notes: "imbarco porto di Casamicciola" }, "Medmar")).toEqual({ port: "Casamicciola", presumed: false });
+    expect(presumedDeparturePort({ ...base, notes: "porto di Forio" }, "Alilauro")).toEqual({ port: "Forio", presumed: false });
+  });
+  it("hotel a Casamicciola non basta a dire il porto", () => {
+    expect(presumedDeparturePort({ ...base, meeting_point: "Hotel Elma Casamicciola Terme" }, "Medmar")).toEqual({ port: "Ischia Porto", presumed: true });
+  });
+  it("senza compagnia resta non determinato", () => {
+    expect(presumedDeparturePort({ ...base }, null)).toBeNull();
+  });
+});
+
+describe("porto d'imbarco dagli orari ufficiali nel resolver", () => {
+  it("l'orario ufficiale vince sulla regola di riserva", () => {
+    const result = resolveAssignableService(
+      { id: "s2", direction: "departure", pax: 2, pickup_hotel: "09:00", booking_service_kind: "formula_medmar", service_type_code: "ferry_transfer", meeting_point: "LA VILLA", barca_compagnia: "Medmar", orario_barca: "10:10" },
+      { hotel: { name: "LA VILLA", zone: "Forio" }, departurePortFromSchedule: (company, time) => (company === "Medmar" && time === "10:10" ? "Casamicciola" : null) },
+    );
+    expect(result.port_departure).toBe("Casamicciola");
+    expect(result.soft_preferences).not.toContain("porto_presunto");
+  });
 });
