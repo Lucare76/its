@@ -43,6 +43,7 @@ export default function ConfrontoMarioPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [totals, setTotals] = useState<{ services_total: number; services_unmatched: number } | null>(null);
   const [planStatus, setPlanStatus] = useState<Record<string, number>>({});
+  const [planReasons, setPlanReasons] = useState<Array<[string, number]>>([]);
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -116,6 +117,7 @@ export default function ConfrontoMarioPage() {
     setResult(json.result);
     setTotals({ services_total: json.services_total, services_unmatched: json.services_unmatched });
     setPlanStatus(json.plan_status ?? {});
+    setPlanReasons(json.plan_reasons ?? []);
     setMessage(null);
   }
 
@@ -216,6 +218,11 @@ export default function ConfrontoMarioPage() {
                   </span>
                 ))}
               </div>
+              {planReasons.length > 0 ? (
+                <ul className="mt-2 space-y-0.5 text-xs text-slate-700">
+                  {planReasons.map(([why, count]) => <li key={why}><strong>{count}×</strong> {why}</li>)}
+                </ul>
+              ) : null}
               <p className="mt-1 text-xs text-slate-500">Se gran parte è &quot;senza autista&quot;, il confronto misura i buchi del piano (di solito Disponibilità del giorno), non le sue scelte.</p>
             </div>
           ) : null}

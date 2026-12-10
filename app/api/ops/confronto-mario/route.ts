@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
       db.from("services").select("id, time, pax, customer_name, hotel_id, direction, notes, status")
         .eq("tenant_id", tenantId).eq("date", date).neq("status", "cancelled").neq("is_draft", true).limit(3000),
       db.from("hotels").select("id, name").eq("tenant_id", tenantId),
-      db.from("assignment_plan_items").select("service_id, proposed_driver_name, status")
+      db.from("assignment_plan_items").select("service_id, proposed_driver_name, status, reason")
         .eq("tenant_id", tenantId).eq("plan_id", plan.id).limit(5000),
     ]);
     const error = servicesRes.error ?? hotelsRes.error ?? itemsRes.error;
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
     const hotelName = new Map(((hotelsRes.data ?? []) as Array<{ id: string; name: string }>).map((h) => [h.id, h.name]));
     const services: ComparableService[] = ((servicesRes.data ?? []) as Array<{ id: string; time: string | null; pax: number | null; customer_name: string | null; hotel_id: string | null; direction: string | null; notes: string | null }>)
       .map((s) => ({ id: s.id, time: s.time?.slice(0, 5) ?? null, pax: s.pax, customer_name: s.customer_name, hotel_name: s.hotel_id ? hotelName.get(s.hotel_id) ?? null : null, direction: s.direction, notes: s.notes }));
-    const items = (itemsRes.data ?? []) as Array<{ service_id: string; proposed_driver_name: string | null; status: string }>;
+    const items = (itemsRes.data ?? []) as Array<{ service_id: string; proposed_driver_name: string | null; status: string; reason: { summary?: unknown } | null }>;
 
     const marioRows = rows as MarioRow[];
     const matches = matchRows(marioRows.filter((row) => !row.tutti), services);
@@ -95,10 +95,17 @@ export async function POST(request: NextRequest) {
     // Esito del piano per i servizi confrontati: spiega i "non assegnato".
     const itemById = new Map(items.map((item) => [item.service_id, item]));
     const planStatus: Record<string, number> = {};
+    const reasons: Record<string, number> = {};
     for (const id of matchedIds) {
       const item = itemById.get(id);
       const key = !item ? "assente" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
       planStatus[key] = (planStatus[key] ?? 0) + 1;
+      if (item && !item.proposed_driver_name) {
+        const summary = Array.isArray(item.reason?.summary) ? String(item.reason?.summary[0] ?? "") : "";
+        // Raggruppa i motivi togliendo orari e nomi dei TUTTI.
+        const why = summary.replace(/TUTTI [^;.]*/i, "TUTTI").replace(/\d{1,2}:\d{2}/g, "hh:mm").trim() || "motivo non indicato";
+        reasons[why] = (reasons[why] ?? 0) + 1;
+      }
     }
     return NextResponse.json({
       plan,
@@ -107,6 +114,7 @@ export async function POST(request: NextRequest) {
         lines: result.lines.map((line) => ({ ...line, service: line.serviceId ? byId.get(line.serviceId) ?? null : null })),
       },
       plan_status: planStatus,
+      plan_reasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 8),
       services_total: services.length,
       services_unmatched: services.filter((s) => !matchedIds.has(s.id)).length,
     });
