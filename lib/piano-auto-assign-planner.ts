@@ -193,6 +193,46 @@ function macroCompatible(a: AssignableMacroCategory, b: AssignableMacroCategory)
   return false;
 }
 
+type WaveService = Pick<AutoAssignPreviewServiceRow,
+  "macro_category" | "operational_time" | "pickup_label" | "pickup_zone" | "destination_label" | "destination_zone">;
+
+/** Minuti entro cui due servizi dallo/allo stesso porto fanno parte della stessa ondata. */
+const WAVE_WINDOW_MINUTES = 20;
+
+/**
+ * Lato dell'isola dell'hotel (regola di Mario): Forio/Lacco/Serrara da una parte,
+ * Ischia/Barano dall'altra; Casamicciola sta con entrambi.
+ */
+function hotelSide(service: WaveService): "west" | "east" | "both" | null {
+  const zone = normalize(service.macro_category === "ARRIVO" ? service.destination_zone ?? service.destination_label
+    : service.macro_category === "PARTENZA" ? service.pickup_zone ?? service.pickup_label : null);
+  if (!zone) return null;
+  if (/casamicciola/.test(zone)) return "both";
+  if (/(forio|lacco|sant angelo|serrara|fontana|panza|citara|cuotto)/.test(zone)) return "west";
+  if (/(ischia|barano|testaccio|fiaiano|cartaromana|campagnano)/.test(zone)) return "east";
+  return null;
+}
+
+/** Porto dell'ondata: imbarco per le partenze, sbarco per gli arrivi. */
+function wavePort(service: WaveService) {
+  if (service.macro_category === "PARTENZA") return service.destination_zone ?? service.destination_label;
+  if (service.macro_category === "ARRIVO") return service.pickup_zone ?? service.pickup_label;
+  return null;
+}
+
+function sameWave(a: WaveService, b: WaveService) {
+  if (a.macro_category !== b.macro_category || !a.operational_time || !b.operational_time) return false;
+  const port = wavePort(a);
+  return Boolean(port && sameText(port, wavePort(b)) &&
+    Math.abs(minutes(a.operational_time) - minutes(b.operational_time)) <= WAVE_WINDOW_MINUTES);
+}
+
+function sidesConflict(a: WaveService, b: WaveService) {
+  const left = hotelSide(a);
+  const right = hotelSide(b);
+  return (left === "west" && right === "east") || (left === "east" && right === "west");
+}
+
 /** Clienti ritirati da meno di questo tempo sono ancora a bordo (capienza). */
 const ON_BOARD_WINDOW_MINUTES = 45;
 
@@ -203,13 +243,21 @@ function evaluateAppend(group: PlannerProposedGroup, service: AutoAssignPreviewS
   }
 
   const available = minutes(service.operational_time) - minutes(last.operational_time);
+  // Ondata di Mario: stesso porto e stessa ora; un autista per lato dell'isola.
+  const waveMates = group.services.filter((item) => sameWave(item, service));
+  if (waveMates.some((item) => sidesConflict(item, service))) {
+    return { ok: false, score: -150, buffer: 0, warnings: [], explanation: [], reason: "Stessa ondata ma lato dell'isola diverso" };
+  }
+  const sameWaveSide = waveMates.length > 0;
   const samePickupBatch = last.macro_category === service.macro_category
     && sameText(last.pickup_label, service.pickup_label)
     && ["PARTENZA", "ARRIVO", "NAVETTA", "ESCURSIONE"].includes(service.macro_category);
   // Stesso punto di ritiro (es. arrivi dello stesso aliscafo): si caricano insieme, nessun margine.
   const buffer = samePickupBatch
     ? { minutes: 0, warning: null }
-    : estimateTravelBuffer(last, service);
+    : sameWaveSide && service.macro_category === "ARRIVO"
+      ? { minutes: 0, warning: null } // stesso aliscafo: si caricano tutti al porto
+      : estimateTravelBuffer(last, service);
   // A bordo ci sono solo i clienti dei ritiri recenti: quelli di ore prima sono già scesi.
   const serviceMin = minutes(service.operational_time);
   const onBoardPax = group.services
@@ -242,6 +290,10 @@ function evaluateAppend(group: PlannerProposedGroup, service: AutoAssignPreviewS
   if (sameText(last.destination_label, service.pickup_label)) {
     score += 70;
     explanation.push("Continuita percorso destinazione -> pickup");
+  }
+  if (sameWaveSide) {
+    score += 150;
+    explanation.push("Stessa ondata (porto e orario) e stesso lato dell'isola");
   }
   if (samePickupBatch) {
     score += 110;
