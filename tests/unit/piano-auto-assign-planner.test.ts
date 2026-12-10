@@ -611,3 +611,23 @@ describe("regola 4: precedenza coincidenze col continente", () => {
     expect(driverOf(result, "stazione")).toBe("alfa");
   });
 });
+
+describe("ondata di partenze con più hotel", () => {
+  it("più clienti dello stesso hotel contano come un solo ritiro (4 Isola Verde + Felix)", () => {
+    const sailing = { ferry_company: "Medmar", ferry_departure_time: "08:10", port_departure: "Ischia Porto", destination_label: "Ischia Porto", destination_zone: "Ischia Porto", operational_time: "07:20", pickup_zone: "Ischia Porto" };
+    const plan = planAutoAssignPreview({
+      availability_confirmed: true,
+      drivers: [{ id: "ilaria", name: "Ilaria", available_from: "07:20", available_to: "18:00" }],
+      vehicles: [vehicles[2]],
+      services: [
+        row({ ...sailing, service_id: "iv-1", pickup_label: "Isola Verde", pax: 2 }),
+        row({ ...sailing, service_id: "iv-2", pickup_label: "Isola Verde", pax: 4 }),
+        row({ ...sailing, service_id: "iv-3", pickup_label: "Isola Verde", pax: 1 }),
+        row({ ...sailing, service_id: "felix", pickup_label: "Felix", pax: 2 }),
+      ],
+      ferryRoadRouting: (from, to) => (from.startsWith("iv") && to === "felix" ? { betweenSeconds: 120, toPortSeconds: 480 } : null),
+    });
+    expect(plan.proposed_groups).toHaveLength(1);
+    expect(plan.proposed_groups[0].total_pax).toBe(9);
+  });
+});

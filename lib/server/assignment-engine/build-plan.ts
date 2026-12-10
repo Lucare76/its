@@ -230,7 +230,10 @@ export async function buildAndPersistAssignmentPlan(
       vehicle_label: assignment.vehicle_label ?? null,
     }));
 
-  const ferryRoadRouting = process.env.VERCEL_ENV === "preview" && availabilityConfirmationResult.data?.confirmed === true
+  // Ritiri in più hotel per la stessa nave (ondate di Mario), con tempi stradali misurati.
+  // Prima era attivo solo nelle anteprime Vercel; ora anche in produzione, sempre a
+  // disponibilità confermata. Se il calcolo dei percorsi non risponde, nessun ritiro multiplo.
+  const ferryRoadRouting = process.env.FERRY_ROAD_ROUTING !== "off" && availabilityConfirmationResult.data?.confirmed === true
     ? await loadFerryRoadRouting(admin, args.tenantId, preview.services, services, hotelsResult.data ?? [])
     : undefined;
   const collectiveConfigs = await loadCollectiveConvocations(admin, args.tenantId, args.date);
