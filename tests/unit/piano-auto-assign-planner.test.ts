@@ -549,3 +549,33 @@ describe("ondate di Mario: stesso aliscafo diviso per lato dell'isola", () => {
     expect(driverOf(result, "colella")).toBe(driverOf(result, "casa"));
   });
 });
+
+describe("pausa lunga e continuità di zona", () => {
+  const twoDrivers: PlannerDriver[] = [
+    { id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+    { id: "beta", name: "Beta", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+  ];
+  const departure = (id: string, time: string, hotel: string, zone: string, port = "Ischia Porto") => row({
+    service_id: id, operational_time: time, pickup_label: hotel, pickup_zone: zone,
+    destination_label: port, destination_zone: port,
+  });
+  const driverOf = (result: ReturnType<typeof planAutoAssignPreview>, id: string) =>
+    result.proposed_groups.find((group) => group.services.some((service) => service.service_id === id))?.driver_id;
+
+  it("dopo più di un'ora di pausa, sull'altro lato dell'isola, il servizio va a un autista libero", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      departure("mattina", "07:00", "Cristallo", "Ischia Porto"),
+      departure("dopo", "09:30", "Colella", "Forio"),
+    ] });
+    expect(driverOf(result, "mattina")).not.toBe(driverOf(result, "dopo"));
+  });
+
+  it("nuovo giro allo stesso lato dell'isola: lo prende chi ci ha appena lavorato", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: twoDrivers, services: [
+      departure("ischia", "07:00", "Cristallo", "Ischia Porto"),
+      departure("forio", "07:00", "Colella", "Forio", "Casamicciola"),
+      departure("forio2", "08:30", "La Villa", "Forio", "Casamicciola"),
+    ] });
+    expect(driverOf(result, "forio2")).toBe(driverOf(result, "forio"));
+  });
+});
