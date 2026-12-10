@@ -717,7 +717,7 @@ export function planAutoAssignPreview(args: {
         return Boolean(key && !vehicleDriverBinding.has(key));
       });
     };
-    const driver = [...drivers]
+    const driverCandidates = [...drivers]
       .filter((item) => driverAvailable(item, service.operational_time!))
       .filter((item) => {
         const pool = poolForNewGroup(item);
@@ -728,7 +728,12 @@ export function planAutoAssignPreview(args: {
         const events = driverEvents.get(item.id) ?? [];
         return !events.some((event) => Math.abs(event.time - currentMin) < 30);
       })
-      .sort((a, b) => (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name))[0];
+      .sort((a, b) => (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name));
+    // Se il mezzo del primo autista è già impegnato a quell'ora, prova il successivo
+    // invece di lasciare il servizio senza autista.
+    const driver = driverCandidates.find((item) =>
+      smallestVehicleAvailableAt(poolForNewGroup(item), service.pax ?? 0, vehicleTimeline, service.operational_time!, item) !== null
+    ) ?? driverCandidates[0];
 
     if (!driver) {
       const timeAvailableDrivers = drivers.filter((item) => driverAvailable(item, service.operational_time!));

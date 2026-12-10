@@ -430,3 +430,23 @@ describe("ritiri stradali della stessa partenza", () => {
     expect(plan.proposed_groups.every((group) => group.services.length === 1)).toBe(true);
   });
 });
+
+describe("scelta autista con mezzo impegnato", () => {
+  it("se il mezzo del primo autista è occupato prova l'autista successivo", () => {
+    const result = planAutoAssignPreview({
+      availability_confirmed: true,
+      vehicles,
+      drivers: [
+        { id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+        { id: "beta", name: "Beta", vehicle_slots: [{ vehicleId: "ducato", from: null, to: null }] },
+      ],
+      locked_assignments: [{ service_id: "locked", driver_id: null, driver_name: null, vehicle_id: "vito", vehicle_label: "Vito" }],
+      services: [
+        row({ service_id: "locked", operational_time: "09:00", is_locked: true, assignable: false }),
+        row({ service_id: "nuovo", operational_time: "09:20", pickup_label: "Altro Hotel", pickup_zone: "Ischia Porto", pax: 2 }),
+      ],
+    });
+    const group = result.proposed_groups.find((entry) => entry.services.some((service) => service.service_id === "nuovo"));
+    expect(group?.driver_id).toBe("beta");
+  });
+});
