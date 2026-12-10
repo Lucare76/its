@@ -244,6 +244,9 @@ function sidesConflict(a: WaveService, b: WaveService) {
   return (left === "west" && right === "east") || (left === "east" && right === "west");
 }
 
+/** Servizi da almeno tanti passeggeri si sistemano per primi nella loro nave. */
+const BIG_GROUP_FIRST_PAX = 15;
+
 /** Gruppi divisi: mezzi "grandi" usati solo se indispensabili, massimo mezzi, costo per mezzo. */
 const BIG_VEHICLE_SEATS = 26;
 const GROUP_SPLIT_MAX_VEHICLES = 5;
@@ -510,9 +513,13 @@ function buildDepartureBatches(candidates: AutoAssignPreviewServiceRow[], maxCap
     runPositions.set(run, positions);
   });
   // Reserve the scarce larger vehicles before smaller pickups on the same sailing.
+  // Prima i gruppi che occupano un mezzo grande (es. Villa Svizzera 32 sul 404), poi il resto:
+  // altrimenti i piccoli ritiri della stessa nave prendono il mezzo grande e il gruppo resta a piedi.
+  const bigFirst = (row: AutoAssignPreviewServiceRow) => ((row.pax ?? 0) >= BIG_GROUP_FIRST_PAX ? row.pax ?? 0 : 0);
   for (const positions of runPositions.values()) {
-    if (!positions.some((index) => members.has(work[index].service_id))) continue;
+    if (!positions.some((index) => members.has(work[index].service_id) || bigFirst(work[index]) > 0)) continue;
     const ordered = positions.map((index) => work[index]).sort((a, b) =>
+      bigFirst(b) - bigFirst(a) ||
       Number(members.has(b.service_id)) - Number(members.has(a.service_id)) ||
       (members.has(a.service_id) ? (b.pax ?? 0) - (a.pax ?? 0) : 0)
     );
@@ -716,8 +723,11 @@ export function planAutoAssignPreview(args: {
         const run = departureRunKey(service);
         if (args.ferryRoadRouting && previous?.macro_category === "PARTENZA" && service.macro_category === "PARTENZA" &&
             !sameText(previous.pickup_label, service.pickup_label)) {
-          if (!run || departureRunKey(previous) !== run || (!roadMission && group.services.length !== 1) ||
-              group.services.length >= 3 || !last?.operational_time || !service.ferry_departure_time ||
+          // Conta gli hotel, non i servizi: più clienti dello stesso hotel sono un solo ritiro
+          // (es. due servizi al Re Ferdinando + Isola Verde = 2 ritiri).
+          const pickupStops = new Set(group.services.map((stop) => normalize(stop.pickup_label))).size;
+          if (!run || departureRunKey(previous) !== run || (!roadMission && pickupStops !== 1) ||
+              pickupStops >= 3 || !last?.operational_time || !service.ferry_departure_time ||
               !driverCanUseVehicle(driver, vehicle) || group.total_pax + (service.pax ?? 0) > (vehicle.capacity ?? 0)) return null;
           const leg = args.ferryRoadRouting(previous.service_id, service.service_id);
           if (!leg) return null;

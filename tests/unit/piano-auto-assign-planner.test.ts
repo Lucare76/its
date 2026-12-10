@@ -692,3 +692,25 @@ describe("regola 5: divisione come Mario", () => {
     expect(split(80)?.map(([label]) => label)).toContain("MERCEDES 0404");
   });
 });
+
+describe("stessa nave: prima i gruppi grandi", () => {
+  it("Villa Svizzera 32 alle 05:15 prende il 404 anche se Regina alle 05:30 è più piccola", () => {
+    const sailing = { ferry_company: "Medmar", ferry_departure_time: "06:25", port_departure: "Ischia Porto", destination_label: "Ischia Porto", destination_zone: "Ischia Porto" };
+    const result = planAutoAssignPreview({
+      availability_confirmed: true,
+      vehicles: [{ id: "v404", label: "MERCEDES 0404", capacity: 40 }, { id: "vito", label: "VITO", capacity: 8 }],
+      drivers: [
+        { id: "giuseppe", name: "Giuseppe", vehicle_slots: [{ vehicleId: "v404", from: null, to: null }] },
+        { id: "zabatta", name: "Zabatta", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] },
+      ],
+      services: [
+        row({ ...sailing, service_id: "svizzera", operational_time: "05:15", pickup_label: "Villa Svizzera", pickup_zone: "Lacco Ameno", pax: 32 }),
+        row({ ...sailing, service_id: "regina", operational_time: "05:30", pickup_label: "Regina Palace", pickup_zone: "Ischia Porto", pax: 4 }),
+        row({ ...sailing, service_id: "regina-2", operational_time: "05:30", pickup_label: "Regina Palace", pickup_zone: "Ischia Porto", pax: 2 }),
+      ],
+    });
+    const driverOf = (id: string) => result.proposed_groups.find((g) => g.services.some((s) => s.service_id === id))?.driver_id;
+    expect(driverOf("svizzera")).toBe("giuseppe");
+    expect(driverOf("regina")).toBe("zabatta");
+  });
+});
