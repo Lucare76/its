@@ -233,6 +233,11 @@ function sidesConflict(a: WaveService, b: WaveService) {
   return (left === "west" && right === "east") || (left === "east" && right === "west");
 }
 
+/** Oltre questa pausa un servizio non si aggancia al giro precedente. */
+const LONG_PAUSE_MINUTES = 60;
+/** Entro questo tempo l'autista è ancora "in zona" per la continuità di Mario. */
+const SAME_SIDE_MEMORY_MINUTES = 180;
+
 /** Clienti ritirati da meno di questo tempo sono ancora a bordo (capienza). */
 const ON_BOARD_WINDOW_MINUTES = 45;
 
@@ -243,6 +248,11 @@ function evaluateAppend(group: PlannerProposedGroup, service: AutoAssignPreviewS
   }
 
   const available = minutes(service.operational_time) - minutes(last.operational_time);
+  // Dopo una pausa lunga il servizio apre un giro nuovo: così il lavoro va a chi è
+  // libero o già in zona, invece di allungare un giro iniziato ore prima.
+  if (available > LONG_PAUSE_MINUTES && service.macro_category !== "ESCURSIONE") {
+    return { ok: false, score: -120, buffer: 0, warnings: [], explanation: [], reason: `Pausa di ${available} minuti: nuovo giro` };
+  }
   // Ondata di Mario: stesso porto e stessa ora; un autista per lato dell'isola.
   const waveMates = group.services.filter((item) => sameWave(item, service));
   if (waveMates.some((item) => sidesConflict(item, service))) {
@@ -797,6 +807,19 @@ export function planAutoAssignPreview(args: {
         currentMin >= previous.time + PORT_CHAIN_MIN_MINUTES && currentMin - previous.time <= PORT_CHAIN_MAX_MINUTES);
     };
     const vehicleBuffer = (item: PlannerDriver) => (chainAtPort(item) ? 0 : 20);
+    // Regola 3 di Mario: chi ha appena lavorato sullo stesso lato dell'isola continua lì.
+    const sameSideAsBefore = (item: PlannerDriver) => {
+      const side = hotelSide(service);
+      if (!side || side === "both") return false;
+      const previous = groups
+        .filter((group) => group.driver_id === item.id)
+        .flatMap((group) => group.services)
+        .filter((stop) => stop.operational_time && minutes(stop.operational_time) <= currentMin &&
+          currentMin - minutes(stop.operational_time) <= SAME_SIDE_MEMORY_MINUTES)
+        .sort((a, b) => minutes(b.operational_time) - minutes(a.operational_time))[0];
+      const previousSide = previous ? hotelSide(previous) : null;
+      return previousSide === side;
+    };
     const driverCandidates = [...drivers]
       .filter((item) => driverAvailable(item, service.operational_time!))
       .filter((item) => {
@@ -809,6 +832,7 @@ export function planAutoAssignPreview(args: {
         return !events.some((event) => Math.abs(event.time - currentMin) < 30);
       })
       .sort((a, b) => Number(chainAtPort(b)) - Number(chainAtPort(a)) ||
+        Number(sameSideAsBefore(b)) - Number(sameSideAsBefore(a)) ||
         (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name));
     // Se il mezzo del primo autista è già impegnato a quell'ora, prova il successivo
     // invece di lasciare il servizio senza autista.
