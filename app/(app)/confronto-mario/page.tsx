@@ -17,6 +17,16 @@ type Result = {
 type Plan = { id: string; generated_at: string; services_count: number; status: string } | null;
 
 const ALIAS_KEY = "confronto-mario-alias";
+const PLAN_STATUS_LABEL: Record<string, string> = {
+  auto_safe: "proposto (sicuro)",
+  review: "proposto (da rivedere)",
+  manual: "assegnazione già esistente",
+  locked: "bloccato",
+  assente: "non nel piano",
+  unresolved_senza_autista: "senza autista: nessun candidato",
+  review_senza_autista: "senza autista: da rivedere",
+  manual_senza_autista: "senza autista (TUTTI/manuale)",
+};
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : "—");
 
 function loadSavedAliases(): Record<string, string> {
@@ -32,6 +42,7 @@ export default function ConfrontoMarioPage() {
   const [aliases, setAliases] = useState<Record<string, string | null>>({});
   const [result, setResult] = useState<Result | null>(null);
   const [totals, setTotals] = useState<{ services_total: number; services_unmatched: number } | null>(null);
+  const [planStatus, setPlanStatus] = useState<Record<string, number>>({});
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -104,6 +115,7 @@ export default function ConfrontoMarioPage() {
     if (!res.ok) { setMessage({ text: json.error ?? "Confronto non riuscito.", ok: false }); return; }
     setResult(json.result);
     setTotals({ services_total: json.services_total, services_unmatched: json.services_unmatched });
+    setPlanStatus(json.plan_status ?? {});
     setMessage(null);
   }
 
@@ -194,6 +206,19 @@ export default function ConfrontoMarioPage() {
               <p className="text-xs text-slate-500">righe senza servizio · {result.excludedTutti} TUTTI escluse{totals ? ` · ${totals.services_unmatched} servizi del gestionale non in lista` : ""}</p>
             </div>
           </div>
+          {Object.keys(planStatus).length > 0 ? (
+            <div className="mb-3 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <p className="mb-1 text-xs font-semibold text-slate-500">Cosa ha fatto il piano sui servizi confrontati</p>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(planStatus).sort((a, b) => b[1] - a[1]).map(([key, count]) => (
+                  <span key={key} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${key.includes("senza") || key === "assente" ? "bg-red-50 text-red-800" : key === "manual" ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-800"}`}>
+                    {PLAN_STATUS_LABEL[key] ?? key}: {count}
+                  </span>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">Se gran parte è &quot;senza autista&quot;, il confronto misura i buchi del piano (di solito Disponibilità del giorno), non le sue scelte.</p>
+            </div>
+          ) : null}
           <p className="mb-4 text-xs text-slate-500">
             &quot;Stessi giri&quot; è la misura principale: a parità di mezzo il nome dell&apos;autista è quasi arbitrario, conta che i servizi siano raggruppati come li raggruppa Mario.
             &quot;Coppie ritrovate&quot;: delle coppie di servizi che Mario dà allo stesso autista, quante sono insieme anche nel piano.

@@ -92,12 +92,21 @@ export async function POST(request: NextRequest) {
     const result = compareWithMario(marioRows, matches, items.map((item) => ({ serviceId: item.service_id, driver: item.proposed_driver_name })));
     const byId = new Map(services.map((s) => [s.id, s]));
     const matchedIds = new Set(matches.values());
+    // Esito del piano per i servizi confrontati: spiega i "non assegnato".
+    const itemById = new Map(items.map((item) => [item.service_id, item]));
+    const planStatus: Record<string, number> = {};
+    for (const id of matchedIds) {
+      const item = itemById.get(id);
+      const key = !item ? "assente" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
+      planStatus[key] = (planStatus[key] ?? 0) + 1;
+    }
     return NextResponse.json({
       plan,
       result: {
         ...result,
         lines: result.lines.map((line) => ({ ...line, service: line.serviceId ? byId.get(line.serviceId) ?? null : null })),
       },
+      plan_status: planStatus,
       services_total: services.length,
       services_unmatched: services.filter((s) => !matchedIds.has(s.id)).length,
     });
