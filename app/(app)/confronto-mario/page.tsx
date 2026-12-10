@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
+import { GiornataPerAutista, type ExtraPlanService, type GiornataLine } from "./giornata-per-autista";
 import { applyDriverAliases, autoDriverAliases, normText, parseMarioSheet, type MarioRow } from "@/lib/mario-comparison";
 
 type Line = {
@@ -44,6 +45,8 @@ export default function ConfrontoMarioPage() {
   const [totals, setTotals] = useState<{ services_total: number; services_unmatched: number } | null>(null);
   const [planStatus, setPlanStatus] = useState<Record<string, number>>({});
   const [planReasons, setPlanReasons] = useState<Array<[string, number]>>([]);
+  const [extraPlan, setExtraPlan] = useState<ExtraPlanService[]>([]);
+  const [view, setView] = useState<"autisti" | "servizi">("autisti");
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -118,6 +121,7 @@ export default function ConfrontoMarioPage() {
     setTotals({ services_total: json.services_total, services_unmatched: json.services_unmatched });
     setPlanStatus(json.plan_status ?? {});
     setPlanReasons(json.plan_reasons ?? []);
+    setExtraPlan(json.extra_plan ?? []);
     setMessage(null);
   }
 
@@ -237,7 +241,20 @@ export default function ConfrontoMarioPage() {
             </div>
           </SectionCard>
 
-          <SectionCard
+          <div className="mb-3 inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+            {([["autisti", "Giornata per autista"], ["servizi", "Elenco servizi"]] as const).map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setView(key)}
+                className={`rounded-md px-3 py-1.5 font-semibold ${view === key ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>
+            ))}
+          </div>
+
+          {view === "autisti" ? (
+            <SectionCard title="Giornata per autista: Mario a sinistra, piano a destra" className="mb-4">
+              <GiornataPerAutista lines={result.lines as unknown as GiornataLine[]} extraPlan={extraPlan} giroMap={result.giroMap} />
+            </SectionCard>
+          ) : null}
+
+          {view === "servizi" ? <SectionCard
             title={`Servizi (${lines.length})`}
             actions={<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />Solo differenze</label>}
             className="mb-4"
@@ -268,7 +285,7 @@ export default function ConfrontoMarioPage() {
                 </tbody>
               </table>
             </div>
-          </SectionCard>
+          </SectionCard> : null}
 
           {result.unmatchedRows.length > 0 ? (
             <SectionCard title={`Righe della lista senza servizio nel gestionale (${result.unmatchedRows.length})`}>
