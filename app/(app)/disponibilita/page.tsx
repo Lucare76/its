@@ -295,7 +295,23 @@ export default function DisponibilitaPage() {
 
   // ── Validazione mezzo ────────────────────────────────────────────────────
 
-  function vehicleWarning(driverId: string, vehicleId: string | null | undefined): string | null {
+  // Fascia oraria in cui un autista usa il mezzo 1 o il mezzo 2 (minuti dalla mezzanotte).
+  const toMin = (value: string | null | undefined, fallback: number) => {
+    if (!value) return fallback;
+    const [h, m] = value.slice(0, 5).split(":").map(Number);
+    return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : fallback;
+  };
+  const fmtMin = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+  function slotWindow(av: DriverAvail | undefined, slot: 1 | 2): [number, number] {
+    if (slot === 1) return [toMin(av?.vehicle_1_from, 0), toMin(av?.vehicle_1_to, 1440)];
+    return [toMin(av?.vehicle_2_from ?? av?.vehicle_1_to, 0), toMin(av?.vehicle_2_to, 1440)];
+  }
+
+  /**
+   * Avviso sul mezzo per un autista e una fascia (mezzo 1 o 2). Un mezzo usato da un
+   * altro autista in un'altra fascia oraria (es. mezzo 2 dalle 13:30) resta libero prima.
+   */
+  function vehicleWarning(driverId: string, vehicleId: string | null | undefined, slot: 1 | 2 = 1): string | null {
     if (!vehicleId) return null;
     const vehicle = vehicles.find(v => v.id === vehicleId);
     const driver = drivers.find(d => d.id === driverId);
@@ -303,11 +319,17 @@ export default function DisponibilitaPage() {
     if (driver?.max_vehicle_capacity && vehicle.capacity && vehicle.capacity > driver.max_vehicle_capacity) {
       return `${driver.full_name} non può guidare veicoli oltre ${driver.max_vehicle_capacity} posti (${vehicle.label}: ${vehicle.capacity} posti)`;
     }
+    const [from, to] = slotWindow(driverAvail.get(driverId), slot);
     for (const [pid, av] of driverAvail.entries()) {
       if (pid === driverId || !av.available) continue;
-      if (av.vehicle_1_id === vehicleId || av.vehicle_2_id === vehicleId) {
-        const other = drivers.find(d => d.id === pid);
-        return `${vehicle.label} è già assegnato a ${other?.full_name ?? "altro autista"}`;
+      for (const otherSlot of [1, 2] as const) {
+        if ((otherSlot === 1 ? av.vehicle_1_id : av.vehicle_2_id) !== vehicleId) continue;
+        const [otherFrom, otherTo] = slotWindow(av, otherSlot);
+        if (otherFrom < to && from < otherTo) {
+          const other = drivers.find(d => d.id === pid);
+          const window = otherFrom > 0 || otherTo < 1440 ? ` ${fmtMin(otherFrom)}–${otherTo >= 1440 ? "fine" : fmtMin(otherTo)}` : "";
+          return `${vehicle.label} è già assegnato a ${other?.full_name ?? "altro autista"}${window}`;
+        }
       }
     }
     return null;
@@ -606,7 +628,7 @@ export default function DisponibilitaPage() {
               const isAvailable = avail?.available !== false;
               const hasCambio = vehicleChangeEnabled.has(driver.id);
               const w1 = vehicleWarning(driver.id, avail?.vehicle_1_id);
-              const w2 = vehicleWarning(driver.id, avail?.vehicle_2_id);
+              const w2 = vehicleWarning(driver.id, avail?.vehicle_2_id, 2);
 
               return (
                 <div key={driver.id} className={`grid gap-x-3 gap-y-1 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm transition sm:grid-cols-2 ${isAvailable ? "" : "bg-slate-50 opacity-60"}`}>
@@ -698,8 +720,8 @@ export default function DisponibilitaPage() {
                           <input
                             type="time"
                             title="Fine utilizzo mezzo 1"
-                            value={avail?.vehicle_1_to ?? ""}
-                            className="border rounded px-1 py-0.5 text-xs w-20 flex-shrink-0"
+                            value={(avail?.vehicle_1_to ?? "").slice(0, 5)}
+                            className="border rounded px-1 py-0.5 text-xs w-24 flex-shrink-0"
                             onChange={e => updateAvailLocal(driver.id, { vehicle_1_to: e.target.value || null, vehicle_2_from: e.target.value || null })}
                             onBlur={() => void saveDriverAvail(driver.id)}
                           />
@@ -725,11 +747,12 @@ export default function DisponibilitaPage() {
                           <input
                             type="time"
                             title="Inizio utilizzo mezzo 2"
-                            value={avail?.vehicle_2_from ?? avail?.vehicle_1_to ?? ""}
-                            className="border rounded px-1 py-0.5 text-xs w-20 flex-shrink-0 bg-slate-50"
-                            readOnly
-                            tabIndex={-1}
+                            value={(avail?.vehicle_2_from ?? avail?.vehicle_1_to ?? "").slice(0, 5)}
+                            className={`border rounded px-1 py-0.5 text-xs w-24 flex-shrink-0 ${avail?.vehicle_2_from || avail?.vehicle_1_to ? "" : "border-amber-300 bg-amber-50"}`}
+                            onChange={e => updateAvailLocal(driver.id, { vehicle_2_from: e.target.value || null, vehicle_1_to: e.target.value || null })}
+                            onBlur={() => void saveDriverAvail(driver.id)}
                           />
+                          <span className="text-xs text-slate-500">dalle</span>
                           <select
                             value={avail?.vehicle_2_id ?? ""}
                             className={`flex-1 min-w-0 border rounded-lg px-2 py-1 text-xs ${hasCambio && !avail?.vehicle_2_id ? "border-amber-300 bg-amber-50" : "border-slate-200"}`}
@@ -742,7 +765,7 @@ export default function DisponibilitaPage() {
                             {availableVehiclesList
                               .filter(v => v.id !== avail?.vehicle_1_id)
                               .map(v => {
-                                const warn = vehicleWarning(driver.id, v.id);
+                                const warn = vehicleWarning(driver.id, v.id, 2);
                                 const isOtherDriver = warn?.includes("già assegnato");
                                 return (
                                   <option key={v.id} value={v.id} disabled={Boolean(isOtherDriver)}>
