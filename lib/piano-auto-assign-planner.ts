@@ -282,6 +282,10 @@ function driverCanUseVehicle(driver: PlannerDriver, vehicle: PlannerVehicle) {
   return canDriverUseVehicle(driver, vehicle).allowed;
 }
 
+/** Catena partenza -> arrivo: minuti dall'ultimo ritiro per essere al porto, e massimo di attesa. */
+const PORT_CHAIN_MIN_MINUTES = 30;
+const PORT_CHAIN_MAX_MINUTES = 120;
+
 function smallestVehicleAvailableAt(
   vehicles: PlannerVehicle[],
   pax: number,
@@ -717,6 +721,19 @@ export function planAutoAssignPreview(args: {
         return Boolean(key && !vehicleDriverBinding.has(key));
       });
     };
+    // Catena di Mario "lascio chi parte, prendo chi arriva": un autista che ha appena
+    // portato una partenza al porto può prendere gli arrivi dallo stesso porto senza
+    // il margine di 20 minuti, e ha la precedenza sugli altri autisti.
+    const chainAtPort = (item: PlannerDriver) => {
+      if (service.macro_category !== "ARRIVO") return false;
+      const port = serviceStartZone(service);
+      const previous = (driverEvents.get(item.id) ?? [])
+        .filter((event) => event.time <= currentMin)
+        .sort((a, b) => b.time - a.time)[0];
+      return Boolean(previous && sameText(previous.zone, port) &&
+        currentMin >= previous.time + PORT_CHAIN_MIN_MINUTES && currentMin - previous.time <= PORT_CHAIN_MAX_MINUTES);
+    };
+    const vehicleBuffer = (item: PlannerDriver) => (chainAtPort(item) ? 0 : 20);
     const driverCandidates = [...drivers]
       .filter((item) => driverAvailable(item, service.operational_time!))
       .filter((item) => {
@@ -728,11 +745,12 @@ export function planAutoAssignPreview(args: {
         const events = driverEvents.get(item.id) ?? [];
         return !events.some((event) => Math.abs(event.time - currentMin) < 30);
       })
-      .sort((a, b) => (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(chainAtPort(b)) - Number(chainAtPort(a)) ||
+        (driverEvents.get(a.id)?.length ?? 0) - (driverEvents.get(b.id)?.length ?? 0) || a.name.localeCompare(b.name));
     // Se il mezzo del primo autista è già impegnato a quell'ora, prova il successivo
     // invece di lasciare il servizio senza autista.
     const driver = driverCandidates.find((item) =>
-      smallestVehicleAvailableAt(poolForNewGroup(item), service.pax ?? 0, vehicleTimeline, service.operational_time!, item) !== null
+      smallestVehicleAvailableAt(poolForNewGroup(item), service.pax ?? 0, vehicleTimeline, service.operational_time!, item, 30, vehicleBuffer(item)) !== null
     ) ?? driverCandidates[0];
 
     if (!driver) {
@@ -747,7 +765,7 @@ export function planAutoAssignPreview(args: {
 
     const boundVehicle = driverVehicleBinding.get(driver.id) ?? null;
     const availableVehiclePool = poolForNewGroup(driver);
-    const vehicle = smallestVehicleAvailableAt(availableVehiclePool, service.pax ?? 0, vehicleTimeline, service.operational_time, driver);
+    const vehicle = smallestVehicleAvailableAt(availableVehiclePool, service.pax ?? 0, vehicleTimeline, service.operational_time, driver, 30, vehicleBuffer(driver));
     if (!vehicle) {
       const reason = boundVehicle
         ? "Mezzo fisso dell'autista non disponibile nella finestra operativa"
@@ -780,6 +798,7 @@ export function planAutoAssignPreview(args: {
     }
 
     const group = createGroup(nextGroupIndex, service, driver, vehicle);
+    if (chainAtPort(driver)) group.explanation.push(`Catena al porto: ${driver.name} lascia una partenza a ${serviceStartZone(service)} e prende questo arrivo`);
     if (impact.uncertain) group.warnings.push("Da confermare con Mario: disponibilità e posizione dopo TUTTI stimate, smistamento svolto al porto");
     nextGroupIndex += 1;
     if (service.macro_category === "ESCURSIONE" && (service.pax ?? 0) >= 15) {
