@@ -689,7 +689,7 @@ export default function DisponibilitaPage() {
                             return (
                               <option key={v.id} value={v.id} disabled={Boolean(isOtherDriver)}>
                                 {v.label}{v.capacity ? ` — ${v.capacity} posti` : ""}
-                                {isOtherDriver ? ` (già assegnato)` : ""}
+                                {isOtherDriver ? ` (assegnato a ${warn?.split("assegnato a ")[1] ?? "altro autista"})` : ""}
                               </option>
                             );
                           })}
@@ -747,7 +747,7 @@ export default function DisponibilitaPage() {
                                 return (
                                   <option key={v.id} value={v.id} disabled={Boolean(isOtherDriver)}>
                                     {v.label}{v.capacity ? ` — ${v.capacity} posti` : ""}
-                                    {isOtherDriver ? ` (già assegnato)` : ""}
+                                    {isOtherDriver ? ` (assegnato a ${warn?.split("assegnato a ")[1] ?? "altro autista"})` : ""}
                                   </option>
                                 );
                               })}
