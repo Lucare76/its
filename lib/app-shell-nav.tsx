@@ -258,6 +258,7 @@ const OPERATIONS_MAIN_NAV: NavItem[] = [
   { href: "/disponibilita", label: "Disponibilità", icon: "✅" },
   { href: "/piano-giorno", label: "Piano del Giorno", icon: "📋" },
   { href: "/smistamento-tutti", label: "Smistamento TUTTI", icon: "🚐" },
+  { href: "/confronto-mario", label: "Confronto con Mario", icon: "⚖️" },
   { href: "/piano-giorno/assegnazione-intelligente", label: "Assegnazione Intelligente", icon: "🧠" },
   { href: "/controllo-giornata", label: "Controllo Giornata", icon: "🚦" },
   { href: "/emergenza-assistenza", label: "Emergenza / Assistenza", icon: "🆘" },
