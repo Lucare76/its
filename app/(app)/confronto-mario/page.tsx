@@ -27,6 +27,7 @@ const PLAN_STATUS_LABEL: Record<string, string> = {
   unresolved_senza_autista: "senza autista: nessun candidato",
   review_senza_autista: "senza autista: da rivedere",
   manual_senza_autista: "senza autista (TUTTI/manuale)",
+  gruppo_diviso: "gruppo diviso su più mezzi (proposta)",
 };
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : "—");
 

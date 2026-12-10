@@ -216,6 +216,12 @@ export function classifyPlanItems(args: ClassifyPlanArgs): PlanItemDraft[] {
 
     const unplanned = unplannedByServiceId.get(serviceId);
     const conflict = conflictByServiceId.get(serviceId);
+    if (unplanned?.split) {
+      // Gruppo grande da dividere: proposta da rivedere, senza autista unico.
+      const item = unresolvedItem(row, unplanned.reason, "group_split");
+      items.push({ ...item, status: "review", reason: { summary: [unplanned.reason], details: { conflict_type: "group_split", split: unplanned.split } } });
+      continue;
+    }
     if (unplanned || conflict) {
       items.push(unresolvedItem(row, unplanned?.reason ?? conflict?.reason ?? "Nessun candidato disponibile", conflict?.conflict_type ?? null));
       continue;

@@ -167,7 +167,12 @@ export function matchRows(rows: MarioRow[], services: ComparableService[], thres
   return byRow;
 }
 
-export type PlanAssignment = { serviceId: string; driver: string | null };
+export type PlanAssignment = {
+  serviceId: string;
+  driver: string | null;
+  /** Gruppo diviso su più mezzi (solo proposta): tutti gli autisti coinvolti. */
+  drivers?: string[];
+};
 
 /**
  * Nomi della lista di Mario -> autisti del gestionale. Automatico se il nome
@@ -220,7 +225,9 @@ export type ComparisonResult = {
  */
 export function compareWithMario(rows: MarioRow[], matches: Map<number, string>, plan: PlanAssignment[]): ComparisonResult {
   const planByService = new Map(plan.map((p) => [p.serviceId, p.driver ? normText(p.driver) : null]));
-  const planName = new Map(plan.filter((p) => p.driver).map((p) => [normText(p.driver!), p.driver!]));
+  const planSets = new Map(plan.map((p) => [p.serviceId, (p.drivers?.length ? p.drivers : p.driver ? [p.driver] : []).map(normText)]));
+  const planName = new Map(plan.flatMap((p) => (p.drivers?.length ? p.drivers : p.driver ? [p.driver] : [])).map((name) => [normText(name), name]));
+  const sameName = (a: string, b: string) => a === b || a.split(" ")[0] === b.split(" ")[0];
   const excludedTutti = rows.filter((row) => row.tutti).length;
   const relevant = rows.filter((row) => !row.tutti && row.drivers.length > 0);
   const unmatchedRows = relevant.filter((row) => !matches.has(row.rowNumber));
@@ -252,15 +259,21 @@ export function compareWithMario(rows: MarioRow[], matches: Map<number, string>,
 
   const lines: ComparisonLine[] = relevant.map((row) => {
     const serviceId = matches.get(row.rowNumber) ?? null;
-    const planDriver = serviceId ? planByService.get(serviceId) ?? null : null;
+    const planDrivers = serviceId ? planSets.get(serviceId) ?? [] : [];
     const marioKeys = row.drivers.map(normText);
     const equivalent = row.drivers.length === 1 ? giro.get(marioKeys[0]) ?? null : null;
+    // Gruppi divisi (Mario e/o piano su più autisti): stesso giro se almeno metà degli
+    // autisti di Mario hanno il loro "equivalente" tra quelli del piano.
+    const equivalents = marioKeys.map((key) => giro.get(key)).filter((value): value is string => Boolean(value));
+    const sameGiro = row.drivers.length === 1
+      ? Boolean(equivalent && planDrivers.includes(equivalent))
+      : equivalents.filter((value) => planDrivers.includes(value)).length >= Math.ceil(marioKeys.length / 2);
     return {
       row, serviceId,
-      planDriver: planDriver ? planName.get(planDriver) ?? planDriver : null,
+      planDriver: planDrivers.length ? planDrivers.map((key) => planName.get(key) ?? key).join(" + ") : null,
       equivalentDriver: equivalent ? planName.get(equivalent) ?? equivalent : null,
-      sameDriver: Boolean(planDriver && marioKeys.some((key) => key === planDriver || planDriver.split(" ")[0] === key || key.split(" ")[0] === planDriver.split(" ")[0])),
-      sameGiro: Boolean(planDriver && equivalent && planDriver === equivalent),
+      sameDriver: planDrivers.some((planKey) => marioKeys.some((key) => sameName(key, planKey))),
+      sameGiro: planDrivers.length > 0 && sameGiro,
     };
   });
 

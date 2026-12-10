@@ -89,7 +89,13 @@ export async function POST(request: NextRequest) {
 
     const marioRows = rows as MarioRow[];
     const matches = matchRows(marioRows.filter((row) => !row.tutti), services);
-    const result = compareWithMario(marioRows, matches, items.map((item) => ({ serviceId: item.service_id, driver: item.proposed_driver_name })));
+    const splitDrivers = (item: (typeof items)[number]) => {
+      const split = (item.reason as { details?: { split?: Array<{ driver_name?: string }> } } | null)?.details?.split;
+      return Array.isArray(split) ? split.map((part) => part.driver_name).filter((name): name is string => Boolean(name)) : undefined;
+    };
+    const result = compareWithMario(marioRows, matches, items.map((item) => ({
+      serviceId: item.service_id, driver: item.proposed_driver_name, drivers: splitDrivers(item),
+    })));
     const byId = new Map(services.map((s) => [s.id, s]));
     const matchedIds = new Set(matches.values());
     // Esito del piano per i servizi confrontati: spiega i "non assegnato".
@@ -98,9 +104,9 @@ export async function POST(request: NextRequest) {
     const reasons: Record<string, number> = {};
     for (const id of matchedIds) {
       const item = itemById.get(id);
-      const key = !item ? "assente" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
+      const key = !item ? "assente" : splitDrivers(item)?.length ? "gruppo_diviso" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
       planStatus[key] = (planStatus[key] ?? 0) + 1;
-      if (item && !item.proposed_driver_name) {
+      if (item && !item.proposed_driver_name && !splitDrivers(item)?.length) {
         const summary = Array.isArray(item.reason?.summary) ? String(item.reason?.summary[0] ?? "") : "";
         // Raggruppa i motivi togliendo orari e nomi dei TUTTI.
         const why = summary.replace(/TUTTI [^;.]*/i, "TUTTI").replace(/\d{1,2}:\d{2}/g, "hh:mm").trim() || "motivo non indicato";
