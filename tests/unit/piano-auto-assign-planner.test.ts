@@ -484,3 +484,32 @@ describe("catena partenza -> arrivo dallo stesso porto", () => {
     expect(result.unplanned).toHaveLength(0);
   });
 });
+
+describe("stesso aliscafo e capienza a bordo", () => {
+  const oneDriver: PlannerDriver[] = [{ id: "alfa", name: "Alfa", vehicle_slots: [{ vehicleId: "vito", from: null, to: null }] }];
+  const arrival = (id: string, time: string, pax = 2) => row({
+    service_id: id, macro_category: "ARRIVO", operational_time: time, pax,
+    pickup_label: "Casamicciola", pickup_type: "porto", pickup_zone: "Casamicciola",
+    destination_label: "Colella", destination_type: "hotel", destination_zone: "Forio",
+  });
+
+  it("due arrivi dallo stesso porto alla stessa ora vanno insieme", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: oneDriver, services: [arrival("a1", "13:30"), arrival("a2", "13:30")] });
+    expect(result.unplanned).toHaveLength(0);
+    expect(result.proposed_groups).toHaveLength(1);
+    expect(result.proposed_groups[0].services.map((service) => service.service_id).sort()).toEqual(["a1", "a2"]);
+  });
+
+  it("la capienza conta solo chi è ancora a bordo, non i clienti di ore prima", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: oneDriver, services: [
+      arrival("mattina", "09:00", 6), arrival("pomeriggio", "13:30", 6),
+    ] });
+    expect(result.unplanned).toHaveLength(0);
+  });
+
+  it("insieme alla stessa ora oltre la capienza: il secondo non sale", () => {
+    const result = planAutoAssignPreview({ availability_confirmed: true, vehicles, drivers: oneDriver, services: [arrival("a1", "13:30", 6), arrival("a2", "13:30", 4)] });
+    const together = result.proposed_groups.some((group) => group.services.length === 2);
+    expect(together).toBe(false);
+  });
+});
