@@ -328,6 +328,28 @@ function ferryDeparturePort(service: AssignableService) {
     ?? islandPortLabel(service.meeting_point);
 }
 
+/**
+ * Porto d'imbarco quando il servizio non lo indica (regole di Mario):
+ * - SNAV parte solo da Casamicciola: dato certo;
+ * - Medmar e Caremar (Ischia Porto o Casamicciola), Alilauro (Ischia Porto o
+ *   Forio): se il porto non è scritto da nessuna parte si presume Ischia Porto,
+ *   segnalato come "porto_presunto" perché può essere sbagliato.
+ */
+export function presumedDeparturePort(service: AssignableService, company: string | null): { port: string; presumed: boolean } | null {
+  const texts = [
+    service.vessel, service.transport_code, service.meeting_point, service.tour_name, service.porto_bruno, service.notes,
+    ...Object.values(service.ferry_details ?? {}).filter((value): value is string => typeof value === "string"),
+  ].map((value) => normalize(value)).join(" | ");
+  const companyText = normalize(company);
+  if (/(porto (di )?casamicciola|casamicciola porto|imbarco (a |da )?casamicciola|piazza marina)/.test(texts)) return { port: "Casamicciola", presumed: false };
+  if (/(porto (di )?forio|forio porto|imbarco (a |da )?forio)/.test(texts)) return { port: "Forio", presumed: false };
+  if (companyText.includes("snav")) return { port: "Casamicciola", presumed: false };
+  if (companyText.includes("medmar") || companyText.includes("caremar") || companyText.includes("alilauro")) {
+    return { port: "Ischia Porto", presumed: true };
+  }
+  return null;
+}
+
 function sourceLocation(service: AssignableService) {
   return detailValue(service.excursion_details, "from")
     ?? detailValue(service.ferry_details, "from")
@@ -634,7 +656,8 @@ export function resolveAssignableService(
 
   if (macro === "PARTENZA") {
     const pickup = hotel ?? clean(service.meeting_point);
-    const destination = portDeparture;
+    const presumed = portDeparture ? null : presumedDeparturePort(service, ferryCompany);
+    const destination = portDeparture ?? presumed?.port ?? null;
     const reviewReasons = [
       destination ? null : "Porto imbarco non determinato",
     ].filter(Boolean) as string[];
@@ -653,11 +676,11 @@ export function resolveAssignableService(
       ferry_company: ferryCompany,
       ferry_departure_time: ferryDepTime,
       ferry_arrival_time: ferryArrTime,
-      port_departure: portDeparture,
+      port_departure: destination,
       port_arrival: portArrival,
       review_reasons: reviewReasons,
       hard_constraints: isFormulaOrFerry(service) ? ["island_ferry_detail"] : [],
-      soft_preferences: [],
+      soft_preferences: presumed?.presumed ? ["porto_presunto"] : [],
     });
   }
 
