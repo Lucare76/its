@@ -83,6 +83,8 @@ export type CompanyDocCandidate = {
   id: string;
   tenantId: string;
   docType: CompanyDocType;
+  vehicleId?: string | null;
+  vehicleLabel?: string | null;
   title: string;
   expiryDate: string | null;
   alertDays?: number[] | null;
@@ -120,7 +122,7 @@ export function planCompanyDocumentAlerts(
 }
 
 export function companyAlertSubject(alert: PlannedCompanyAlert): string {
-  const name = alert.title || COMPANY_DOC_LABEL[alert.docType];
+  const name = `${alert.title || COMPANY_DOC_LABEL[alert.docType]}${alert.vehicleLabel ? ` · ${alert.vehicleLabel}` : ""}`;
   if (alert.daysLeft > 0) return `${name}: scade tra ${alert.daysLeft} ${alert.daysLeft === 1 ? "giorno" : "giorni"}`;
   if (alert.daysLeft === 0) return `${name}: scade oggi`;
   return `${name}: scaduto da ${-alert.daysLeft} ${alert.daysLeft === -1 ? "giorno" : "giorni"}`;

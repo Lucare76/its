@@ -51,6 +51,11 @@ describe("planCompanyDocumentAlerts", () => {
     const [alert] = planCompanyDocumentAlerts([doc("e", "2026-12-04")], today, new Set());
     expect(companyAlertSubject(alert)).toBe("DURC: scade oggi");
   });
+
+  it("identifica il mezzo nella scadenza della licenza", () => {
+    const [alert] = planCompanyDocumentAlerts([{ ...doc("lic", "2026-12-24"), docType: "licenza", title: "Licenza NCC", vehicleId: "v1", vehicleLabel: "Ford Galaxy (CV412YR)" }], today, new Set());
+    expect(companyAlertSubject(alert)).toBe("Licenza NCC · Ford Galaxy (CV412YR): scade tra 20 giorni");
+  });
 });
 
 describe("companyDocStatus", () => {

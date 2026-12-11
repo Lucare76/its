@@ -20,18 +20,20 @@ function esc(value: string): string {
 
 function buildHtml(alert: PlannedCompanyAlert): string {
   const kind = COMPANY_DOC_LABEL[alert.docType];
+  const isVehicleLicense = alert.docType === "licenza" && Boolean(alert.vehicleId);
   const status = alert.daysLeft > 0
     ? `scade tra <strong>${alert.daysLeft} ${alert.daysLeft === 1 ? "giorno" : "giorni"}</strong>`
     : alert.daysLeft === 0 ? "<strong>scade oggi</strong>" : `<strong>è scaduto da ${-alert.daysLeft} giorni</strong>`;
   return emailHtml(`
-    <p>Documento aziendale <strong>${esc(alert.title)}</strong>: ${status}.</p>
+    <p>${isVehicleLicense ? "Licenza del mezzo" : "Documento aziendale"} <strong>${esc(alert.title)}</strong>: ${status}.</p>
     ${emailDataTable([
       ["Documento", esc(alert.title)],
+      ...(alert.vehicleLabel ? [["Mezzo", esc(alert.vehicleLabel)] as [string, string]] : []),
       ["Tipo", esc(kind)],
       ["Scadenza", fmtDate(alert.expiryDate)],
     ])}
     ${alert.stage === "d0" ? emailHighlightBox("Se è già stato rinnovato, carica il nuovo documento e aggiorna la scadenza nel gestionale.", "#fff7ed", "#fed7aa") : ""}
-    ${emailButton("Apri i documenti aziendali", `${APP_URL}/settings/documenti-aziendali`)}
+    ${emailButton(isVehicleLicense ? "Apri la licenza del mezzo" : "Apri i documenti aziendali", isVehicleLicense ? `${APP_URL}/fleet-ops/vehicle/${alert.vehicleId}?tab=documenti` : `${APP_URL}/settings/documenti-aziendali`)}
   `, { title: companyAlertSubject(alert), preheader: `${kind} · ${fmtDate(alert.expiryDate)}` });
 }
 
@@ -51,11 +53,11 @@ export async function runCompanyDocumentAlerts(
   const loadDocs = (fields: string) => admin.from("company_documents").select(fields)
     .is("archived_at", null).not("expiry_date", "is", null);
   let [docsRes, sentRes] = await Promise.all([
-    loadDocs("id, tenant_id, doc_type, title, expiry_date, alert_days"),
+    loadDocs("id, tenant_id, vehicle_id, doc_type, title, expiry_date, alert_days"),
     admin.from("company_document_alerts_sent").select("document_id, due_date, stage"),
   ]);
   // Migrazione 0315 non ancora applicata: avvisi standard per tutti.
-  if (docsRes.error?.code === "42703") docsRes = await loadDocs("id, tenant_id, doc_type, title, expiry_date");
+  if (docsRes.error?.code === "42703") docsRes = await loadDocs("id, tenant_id, doc_type, title, expiry_date, alert_days");
   const error = docsRes.error ?? sentRes.error;
   if (error) {
     // Tabella non ancora creata: si salta senza errore.
@@ -63,8 +65,16 @@ export async function runCompanyDocumentAlerts(
     return { ...empty, ok: false, failures: [error.message] };
   }
 
-  const docs: CompanyDocCandidate[] = ((docsRes.data ?? []) as unknown as Array<{ id: string; tenant_id: string; doc_type: CompanyDocType; title: string; expiry_date: string | null; alert_days?: number[] | null }>)
-    .map((row) => ({ id: row.id, tenantId: row.tenant_id, docType: row.doc_type, title: row.title, expiryDate: row.expiry_date, alertDays: row.alert_days ?? null }));
+  const docs: CompanyDocCandidate[] = ((docsRes.data ?? []) as unknown as Array<{ id: string; tenant_id: string; vehicle_id?: string | null; doc_type: CompanyDocType; title: string; expiry_date: string | null; alert_days?: number[] | null }>)
+    .map((row) => ({ id: row.id, tenantId: row.tenant_id, vehicleId: row.vehicle_id ?? null, docType: row.doc_type, title: row.title, expiryDate: row.expiry_date, alertDays: row.alert_days ?? null }));
+  const vehicleIds = [...new Set(docs.map((doc) => doc.vehicleId).filter((id): id is string => Boolean(id)))];
+  if (vehicleIds.length) {
+    const { data: vehicles, error: vehicleError } = await admin.from("vehicles")
+      .select("id, tenant_id, label, plate").in("id", vehicleIds);
+    if (vehicleError) return { ...empty, ok: false, failures: [vehicleError.message] };
+    const labels = new Map((vehicles ?? []).map((vehicle) => [`${vehicle.tenant_id}:${vehicle.id}`, `${vehicle.label}${vehicle.plate ? ` (${vehicle.plate})` : ""}`]));
+    docs.forEach((doc) => { if (doc.vehicleId) doc.vehicleLabel = labels.get(`${doc.tenantId}:${doc.vehicleId}`) ?? null; });
+  }
   const already = new Set(((sentRes.data ?? []) as Array<{ document_id: string; due_date: string; stage: string }>)
     .map((row) => companyAlertKey(row.document_id, row.due_date, row.stage)));
   const batch = planCompanyDocumentAlerts(docs, today, already).slice(0, MAX_PER_RUN);
