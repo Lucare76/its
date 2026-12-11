@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildVroomProblem,
+  estimateTravelSeconds,
+  mapVroomSolution,
+  vroomAccessKey,
+  type VroomServiceInput,
+  type VroomVehicleInput,
+} from "@/lib/vroom-input";
+
+const HOTEL_A = { lat: 40.7483, lng: 13.9043 };
+const HOTEL_B = { lat: 40.7354, lng: 13.8683 };
+const PORTO = { lat: 40.7437, lng: 13.9447 };
+
+const service = (over: Partial<VroomServiceInput>): VroomServiceInput => ({
+  service_id: "s1", kind: "departure", time: "07:00", ship_time: "08:10", pax: 2,
+  origin: HOTEL_A, destination: PORTO, ...over,
+});
+const vehicle = (over: Partial<VroomVehicleInput>): VroomVehicleInput => ({
+  driver_id: "d1", driver_name: "AUTISTA UNO", vehicle_id: "v1", vehicle_label: "Van 8",
+  capacity: 8, from_min: 6 * 60, to_min: 14 * 60, ...over,
+});
+
+describe("buildVroomProblem", () => {
+  it("partenza: ritiro tra -10 e +15 minuti, consegna entro 10 minuti prima della nave", () => {
+    const { problem } = buildVroomProblem({ services: [service({})], vehicles: [vehicle({})] });
+    const [s] = problem.shipments;
+    expect(s.pickup.tw).toEqual([(7 * 60 - 10) * 60, (7 * 60 + 15) * 60]);
+    expect(s.delivery.tw).toEqual([7 * 3600, (8 * 60) * 60]);
+  });
+
+  it("arrivo: ritiro tra -5 e +20 minuti, consegna entro 100 minuti", () => {
+    const { problem } = buildVroomProblem({
+      services: [service({ kind: "other", time: "15:40", ship_time: null, origin: PORTO, destination: HOTEL_B })],
+      vehicles: [vehicle({})],
+    });
+    const [s] = problem.shipments;
+    expect(s.pickup.tw).toEqual([(15 * 60 + 35) * 60, (16 * 60) * 60]);
+    expect(s.delivery.tw).toEqual([(15 * 60 + 40) * 60, (17 * 60 + 20) * 60]);
+  });
+
+  it("gruppo di 55 pax diviso in parti da 25", () => {
+    const { problem, meta } = buildVroomProblem({ services: [service({ pax: 55 })], vehicles: [vehicle({})] });
+    expect(problem.shipments.map((s) => s.amount)).toEqual([25, 25, 5]);
+    expect(meta.partsByService.get("s1")).toHaveLength(3);
+  });
+
+  it("salta i servizi senza coordinate, orario o passeggeri", () => {
+    const { problem, skipped } = buildVroomProblem({
+      services: [service({ service_id: "a", origin: null }), service({ service_id: "b", time: null }), service({ service_id: "c", pax: 0 }), service({ service_id: "ok" })],
+      vehicles: [vehicle({})],
+    });
+    expect(skipped).toEqual(["a", "b", "c"]);
+    expect(problem.shipments).toHaveLength(1);
+  });
+
+  it("tutti i mezzi partono da Ischia Porto; luoghi uguali riusano lo stesso indice", () => {
+    const { problem, locations } = buildVroomProblem({
+      services: [service({ service_id: "a" }), service({ service_id: "b" })],
+      vehicles: [vehicle({}), vehicle({ driver_id: "d2", vehicle_id: "v2" })],
+    });
+    expect(locations).toHaveLength(2); // porto + hotel A
+    expect(problem.vehicles.every((v) => v.start === 0)).toBe(true);
+  });
+
+  it("tetto di servizi proporzionale alle ore di turno", () => {
+    const services = Array.from({ length: 20 }, (_, i) => service({ service_id: `s${i}` }));
+    const { problem } = buildVroomProblem({
+      services,
+      vehicles: [vehicle({ from_min: 6 * 60, to_min: 14 * 60 }), vehicle({ driver_id: "d2", vehicle_id: "v2", from_min: 6 * 60, to_min: 8 * 60 })],
+    });
+    // 20 servizi, 8h e 2h su 10h, SLACK 1.5: quote 24 e 6 -> max_tasks 48 e 12
+    expect(problem.vehicles.map((v) => v.max_tasks)).toEqual([48, 12]);
+  });
+
+  it("scarta mezzi senza posti o con fascia vuota", () => {
+    const { problem } = buildVroomProblem({
+      services: [service({})],
+      vehicles: [vehicle({ capacity: 0 }), vehicle({ vehicle_id: "v2", from_min: 600, to_min: 600 }), vehicle({ vehicle_id: "v3" })],
+    });
+    expect(problem.vehicles).toHaveLength(1);
+  });
+});
+
+describe("mapVroomSolution", () => {
+  it("autista principale = parte più grande; parti elencate per i gruppi divisi", () => {
+    const { meta } = buildVroomProblem({
+      services: [service({ service_id: "gruppo", pax: 30 }), service({ service_id: "solo", pax: 2 }), service({ service_id: "scoperto", pax: 3 })],
+      vehicles: [vehicle({}), vehicle({ driver_id: "d2", driver_name: "AUTISTA DUE", vehicle_id: "v2", vehicle_label: "Bus 26", capacity: 26 })],
+    });
+    const { assignments, unassigned } = mapVroomSolution(meta, {
+      routes: [
+        { vehicle_id: 1, steps: [{ type: "pickup", id: 2, arrival: 0 }, { type: "pickup", id: 3, arrival: 0 }] },
+        { vehicle_id: 2, steps: [{ type: "pickup", id: 1, arrival: 0 }] },
+      ],
+      unassigned: [4],
+    });
+    const gruppo = assignments.find((a) => a.service_id === "gruppo")!;
+    expect(gruppo.driver_name).toBe("AUTISTA DUE");
+    expect(gruppo.giro).toBe("vroom-2");
+    expect(gruppo.parts).toEqual([
+      { driver_id: "d2", driver_name: "AUTISTA DUE", vehicle_label: "Bus 26", pax: 25 },
+      { driver_id: "d1", driver_name: "AUTISTA UNO", vehicle_label: "Van 8", pax: 5 },
+    ]);
+    expect(assignments.find((a) => a.service_id === "solo")).toMatchObject({ driver_name: "AUTISTA UNO", parts: null });
+    expect(unassigned).toEqual(["scoperto"]);
+  });
+});
+
+describe("utilità", () => {
+  it("stima dei tempi: minimo 2 minuti, zero sullo stesso punto", () => {
+    expect(estimateTravelSeconds(PORTO, PORTO)).toBe(0);
+    expect(estimateTravelSeconds(PORTO, { lat: 40.7438, lng: 13.9447 })).toBe(120);
+    expect(estimateTravelSeconds(PORTO, HOTEL_B)).toBeGreaterThan(600);
+  });
+
+  it("chiave d'accesso uguale a quella della funzione Python", async () => {
+    // sha256("vroom:segreto") calcolato con hashlib
+    expect(await vroomAccessKey("segreto")).toBe("9f4451b2ae62c12d21f7eaff6d535319a7e7d91c59c13ca524afbc79fac45a61");
+  });
+});
