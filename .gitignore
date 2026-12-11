@@ -29,3 +29,5 @@ artifacts/screenshots/
 
 # Worker MapLibre copiato da node_modules (scripts/copy-maplibre-worker.mjs)
 public/maplibre/
+
+__pycache__/
