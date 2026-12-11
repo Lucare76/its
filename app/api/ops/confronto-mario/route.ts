@@ -12,8 +12,11 @@ import { z } from "zod";
 import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { compareWithMario, matchRows, type ComparableService, type MarioRow } from "@/lib/mario-comparison";
+import { buildVroomPlan, type VroomPlanResult } from "@/lib/server/assignment-engine/vroom-plan";
+import { makeVroomSolver } from "@/lib/server/assignment-engine/vroom-solver-client";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 const ROLES = ["admin", "operator", "supervisor"];
 
 async function loadPlan(db: SupabaseClient, tenantId: string, date: string) {
@@ -62,22 +65,34 @@ const rowSchema = z.object({
 export async function POST(request: NextRequest) {
   const auth = await authorizePricingRequest(request, ROLES);
   if (auth instanceof NextResponse) return auth;
-  const parsed = z.object({ date: z.string().date(), rows: z.array(rowSchema).max(1000) })
+  const parsed = z.object({ date: z.string().date(), rows: z.array(rowSchema).max(1000), engine: z.enum(["attuale", "vroom"]).default("attuale") })
     .safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "File non riconosciuto: serve la lista servizi con la colonna autista." }, { status: 400 });
-  const { date, rows } = parsed.data;
+  const { date, rows, engine } = parsed.data;
   const tenantId = auth.membership.tenant_id;
   const db = auth.admin as unknown as SupabaseClient;
 
   try {
-    const plan = await loadPlan(db, tenantId, date);
-    if (!plan) return NextResponse.json({ need_plan: true });
+    // Motore VROOM: piano calcolato al momento, solo in memoria (non sostituisce quello salvato).
+    let vroom: VroomPlanResult | null = null;
+    let plan: Awaited<ReturnType<typeof loadPlan>>;
+    if (engine === "vroom") {
+      const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!secret) return NextResponse.json({ error: "Configurazione server incompleta." }, { status: 500 });
+      vroom = await buildVroomPlan(db, { tenantId, date, solve: makeVroomSolver(request, secret) });
+      plan = { id: "vroom", generated_at: new Date().toISOString(), services_count: vroom.services_count, status: "vroom" };
+    } else {
+      plan = await loadPlan(db, tenantId, date);
+      if (!plan) return NextResponse.json({ need_plan: true });
+    }
     const [servicesRes, hotelsRes, itemsRes] = await Promise.all([
       db.from("services").select("id, time, pax, customer_name, hotel_id, direction, notes, status")
         .eq("tenant_id", tenantId).eq("date", date).neq("status", "cancelled").neq("is_draft", true).limit(3000),
       db.from("hotels").select("id, name").eq("tenant_id", tenantId),
-      db.from("assignment_plan_items").select("service_id, proposed_driver_name, proposed_vehicle_label, status, reason")
-        .eq("tenant_id", tenantId).eq("plan_id", plan.id).limit(5000),
+      vroom
+        ? Promise.resolve({ data: vroomItems(vroom), error: null })
+        : db.from("assignment_plan_items").select("service_id, proposed_driver_name, proposed_vehicle_label, status, reason")
+          .eq("tenant_id", tenantId).eq("plan_id", plan.id).limit(5000),
     ]);
     const error = servicesRes.error ?? hotelsRes.error ?? itemsRes.error;
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -135,8 +150,32 @@ export async function POST(request: NextRequest) {
       plan_reasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 8),
       services_total: services.length,
       services_unmatched: services.filter((s) => !matchedIds.has(s.id)).length,
+      engine,
+      vroom: vroom ? { matrix_source: vroom.matrix_source, duration_ms: vroom.duration_ms, vehicles_count: vroom.vehicles_count } : null,
     });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Errore." }, { status: 500 });
   }
+}
+
+/** Piano VROOM nella stessa forma degli item salvati, per riusare il confronto. */
+function vroomItems(vroom: VroomPlanResult) {
+  const skipped = new Set(vroom.skipped);
+  return [
+    ...vroom.assignments.map((a) => ({
+      service_id: a.service_id,
+      proposed_driver_name: a.driver_name,
+      proposed_vehicle_label: a.vehicle_label,
+      status: "vroom",
+      reason: { summary: ["VROOM"], details: a.parts ? { split: a.parts } : {} },
+    })),
+    ...vroom.unassigned.map((id) => ({
+      service_id: id, proposed_driver_name: null, proposed_vehicle_label: null, status: "unresolved",
+      reason: { summary: ["VROOM: nessun mezzo compatibile con orari e posti"] },
+    })),
+    ...[...skipped].map((id) => ({
+      service_id: id, proposed_driver_name: null, proposed_vehicle_label: null, status: "unresolved",
+      reason: { summary: ["VROOM: manca luogo con coordinate, orario o pax"] },
+    })),
+  ];
 }
