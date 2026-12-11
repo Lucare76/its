@@ -7,6 +7,7 @@ import { getClientSessionContext } from "@/lib/supabase/client-session";
 import Link from "next/link";
 import { DateInput } from "@/components/ui";
 import { VehicleTelepassCards } from "@/components/vehicle-telepass-cards";
+import { VehicleLicenseDocuments } from "@/components/vehicle-license-documents";
 
 /* ─── Tipi ───────────────────────────────────────────────────────────────── */
 
@@ -92,6 +93,11 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
   const [vehicleLabel, setVehicleLabel] = useState<string>("");
   const [vehiclePlate, setVehiclePlate] = useState<string>("");
   const [tab, setTab]     = useState<"maintenance" | "fuel" | "spare_parts" | "km_logs" | "documenti" | "costi" | "telepass">("maintenance");
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- deep link dalla notifica di scadenza
+    if (new URLSearchParams(window.location.search).get("tab") === "documenti") setTab("documenti");
+  }, []);
   const [records, setRecords]   = useState<(Maintenance | Fuel | SparePart)[]>([]);
   const [loading, setLoading]   = useState(false);
   const [saving,  setSaving]    = useState(false);
@@ -591,6 +597,7 @@ export default function VehicleRecordsPage({ params }: { params: Promise<{ id: s
       {/* Documenti tab */}
       {tab === "documenti" && (
         <div className="space-y-4">
+          <VehicleLicenseDocuments vehicleId={vehicleId} />
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h3 className="text-sm font-bold text-slate-700 mb-1">Libretto di circolazione</h3>
             <p className="text-xs text-slate-400 mb-4">PDF o foto — fronte e retro — max {VEHICLE_DOCUMENT_MAX_MB} MB ciascuno</p>

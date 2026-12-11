@@ -608,6 +608,7 @@ export default function FleetOpsPage() {
                         <p className="mt-2 text-lg font-semibold text-slate-900">{selectedVehicle.label}</p>
                         <p className="mt-1 font-mono text-sm text-slate-500">{selectedVehicle.plate ?? "Targa da inserire"}</p>
                         <p className="mt-1 text-xs font-medium text-slate-400">Licenza: <span className="font-mono text-slate-500">{selectedVehicle.license_number ?? "da inserire"}</span></p>
+                        <a href={`/fleet-ops/vehicle/${selectedVehicle.id}?tab=documenti`} className="mt-1 inline-block text-xs font-semibold text-blue-700 underline">Licenza e file del mezzo</a>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${SIZE_BADGE[selectedVehicle.vehicle_size ?? ""] ?? "bg-slate-100 text-slate-500 border-slate-200"}`}>

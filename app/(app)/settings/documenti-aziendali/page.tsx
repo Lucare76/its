@@ -67,6 +67,8 @@ export default function CompanyDocumentsPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [vehicles, setVehicles] = useState<Array<{ id: string; label: string; plate: string | null }>>([]);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
   const today = todayIso();
 
   const call = useCallback(async (action: string, data: Record<string, unknown>) => {
@@ -91,6 +93,24 @@ export default function CompanyDocumentsPage() {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- caricamento iniziale dei dati
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    void getToken().then(async (token) => {
+      if (!token) return;
+      const res = await fetch("/api/ops/vehicles", { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setVehicles((await res.json()).vehicles ?? []);
+    });
+  }, []);
+
+  async function assignLicense(doc: Doc) {
+    const vehicleId = assignments[doc.id];
+    if (!vehicleId) return;
+    setBusy(true);
+    const result = await call("assign_vehicle", { id: doc.id, vehicle_id: vehicleId });
+    setBusy(false);
+    setMessage({ text: result.ok ? "Licenza spostata nella scheda del mezzo." : String(result.json.error ?? "Assegnazione non riuscita."), ok: result.ok });
+    if (result.ok) await load();
+  }
 
   async function upload(id: string, f: File): Promise<boolean> {
     if (!supabase) return false;
@@ -203,7 +223,7 @@ export default function CompanyDocumentsPage() {
                   title: !f.title || f.title === COMPANY_DOC_LABEL[f.doc_type] ? COMPANY_DOC_LABEL[type] : f.title,
                 } : f));
               }}>
-                {COMPANY_DOC_TYPES.map((t) => <option key={t} value={t}>{COMPANY_DOC_LABEL[t]}</option>)}
+                {COMPANY_DOC_TYPES.filter((t) => t !== "licenza").map((t) => <option key={t} value={t}>{COMPANY_DOC_LABEL[t]}</option>)}
               </select>
             </label>
             <label className={`${label} sm:col-span-2`}>Nome *
@@ -321,6 +341,15 @@ export default function CompanyDocumentsPage() {
                           </p>
                         ) : null}
                         <p className="text-xs text-slate-500">{COMPANY_DOC_LABEL[d.doc_type]}{d.issued_on ? ` · rilasciato ${fmtDate(d.issued_on)}` : ""}{d.note ? ` · ${d.note}` : ""}</p>
+                        {d.doc_type === "licenza" ? (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <select className="input-saas max-w-56 text-xs" value={assignments[d.id] ?? ""} onChange={(e) => setAssignments((prev) => ({ ...prev, [d.id]: e.target.value }))}>
+                              <option value="">Seleziona il mezzo</option>
+                              {vehicles.map((v) => <option key={v.id} value={v.id}>{v.label} {v.plate ?? ""}</option>)}
+                            </select>
+                            <button type="button" disabled={busy || !assignments[d.id]} className="text-xs font-semibold text-blue-700 disabled:opacity-50" onClick={() => void assignLicense(d)}>Sposta licenza al mezzo</button>
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap">
                         {fmtDate(d.expiry_date)}
@@ -339,8 +368,8 @@ export default function CompanyDocumentsPage() {
                       </td>
                       <td className="px-2 py-2">
                         <div className="flex flex-wrap justify-end gap-1">
-                          <button type="button" disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}
-                            onClick={() => { setForm(formFromDoc(d)); setFile(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</button>
+                          {d.doc_type !== "licenza" && <button type="button" disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}
+                            onClick={() => { setForm(formFromDoc(d)); setFile(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Modifica</button>}
                           <button type="button" disabled={busy} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`} onClick={() => void act("archive", d, !d.archived_at)}>{d.archived_at ? "Ripristina" : "Archivia"}</button>
                           <button type="button" disabled={busy} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`} onClick={() => void act("delete", d)}>Elimina</button>
                         </div>
