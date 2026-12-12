@@ -10,6 +10,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildAutoAssignPreview, type AutoAssignPreviewHotel, type AutoAssignPreviewService } from "@/lib/piano-assignable-preview";
 import type { FerryScheduleRow } from "@/lib/ferry-schedule-port";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
+import { loadCollectiveReservations } from "@/lib/server/collective-convocations";
+import { timeMinutes } from "@/lib/piano-collective-convocations";
 import {
   buildVroomProblem,
   estimateMatrix,
@@ -28,6 +30,8 @@ export type VroomPlanResult = {
   services_count: number;
   solvable_count: number;
   skipped: string[];
+  /** Servizi tenuti fuori da VROOM per un vincolo (TUTTI, bloccati), con il motivo. */
+  blocked: Array<{ service_id: string; reason: string }>;
   vehicles_count: number;
   matrix_source: "osrm" | "stima";
   duration_ms: number;
@@ -92,15 +96,20 @@ export async function buildVroomPlan(
     origin_place_id?: string | null; destination_place_id?: string | null; hotel_id?: string | null;
   }>;
 
-  const [hotelsResult, ferryResult, registry, vehiclesResult, driverAvailabilityResult, vehicleAvailabilityResult] = await Promise.all([
+  const serviceIds = services.map((service) => service.id);
+  const [hotelsResult, ferryResult, registry, vehiclesResult, driverAvailabilityResult, vehicleAvailabilityResult, lockedResult, reservations] = await Promise.all([
     admin.from("hotels").select("id, name, city, zone, lat, lng").eq("tenant_id", tenantId),
     admin.from("ferry_schedules").select("company, departure_port, departure_time, direction, days_of_week, valid_from, valid_to").eq("direction", "ischia_to_mainland").limit(2000),
     listDriverRegistry(admin, tenantId, { activeOnly: true }),
     admin.from("vehicles").select("id, label, capacity, active").eq("tenant_id", tenantId).eq("active", true),
     admin.from("driver_daily_availability").select("driver_profile_id, available, available_from, available_to, vehicle_1_id, vehicle_1_from, vehicle_1_to, vehicle_2_id, vehicle_2_from, vehicle_2_to").eq("tenant_id", tenantId).eq("date", date),
     admin.from("vehicle_daily_availability").select("vehicle_id, available").eq("tenant_id", tenantId).eq("date", date),
+    serviceIds.length
+      ? admin.from("assignments").select("service_id, driver_profile_id, driver_user_id").eq("tenant_id", tenantId).eq("locked_by_operator", true).in("service_id", serviceIds).limit(5000)
+      : Promise.resolve({ data: [] as Array<{ service_id: string; driver_profile_id: string | null; driver_user_id: string | null }>, error: null }),
+    loadCollectiveReservations(admin, tenantId, date),
   ]);
-  for (const [name, result] of [["hotels", hotelsResult], ["vehicles", vehiclesResult], ["driver_daily_availability", driverAvailabilityResult], ["vehicle_daily_availability", vehicleAvailabilityResult]] as const) {
+  for (const [name, result] of [["hotels", hotelsResult], ["vehicles", vehiclesResult], ["driver_daily_availability", driverAvailabilityResult], ["vehicle_daily_availability", vehicleAvailabilityResult], ["assignments", lockedResult]] as const) {
     if (result.error) throw new Error(`${name}: ${result.error.message}`);
   }
 
@@ -119,7 +128,17 @@ export async function buildVroomPlan(
   const hotelById = new Map(hotels.map((hotel) => [hotel.id, hotel as unknown as { lat: number | null; lng: number | null }]));
   const serviceById = new Map(services.map((service) => [service.id, service]));
 
-  const vroomServices: VroomServiceInput[] = preview.services.map((row) => {
+  // Vincoli: i servizi delle convocazioni TUTTI non si pianificano (li fanno tutti insieme)
+  // e durante la convocazione nessun mezzo è libero; i bloccati restano al loro autista.
+  const collectiveIds = new Set(reservations.flatMap((event) => event.serviceIds));
+  const blackouts = reservations.map((event) => ({ from_min: timeMinutes(event.arrival) - 20, to_min: timeMinutes(event.last_departure) }));
+  const driverIdByUserId = new Map(registry.filter((driver) => driver.user_id).map((driver) => [driver.user_id!, driver.id]));
+  const lockedDriverByService = new Map(((lockedResult.data ?? []) as Array<{ service_id: string; driver_profile_id: string | null; driver_user_id: string | null }>)
+    .map((row) => [row.service_id, row.driver_profile_id ?? (row.driver_user_id ? driverIdByUserId.get(row.driver_user_id) ?? null : null)]));
+  const collectiveBlocked = preview.services.filter((row) => collectiveIds.has(row.service_id))
+    .map((row) => ({ service_id: row.service_id, reason: "VROOM: convocazione TUTTI (non pianificato)" }));
+
+  const vroomServices: VroomServiceInput[] = preview.services.filter((row) => !collectiveIds.has(row.service_id)).map((row) => {
     const service = serviceById.get(row.service_id);
     const departure = row.macro_category === "PARTENZA";
     const hotel = point(hotelById.get(service?.hotel_id ?? ""));
@@ -133,6 +152,7 @@ export async function buildVroomPlan(
       pax: row.pax,
       origin,
       destination,
+      locked_driver_id: lockedDriverByService.get(row.service_id) ?? null,
     };
   });
 
@@ -162,7 +182,7 @@ export async function buildVroomPlan(
   }
   if (!vroomVehicles.length) throw new Error("Nessun autista con mezzo nella Disponibilità del giorno.");
 
-  const { problem, locations, meta, skipped } = buildVroomProblem({ services: vroomServices, vehicles: vroomVehicles });
+  const { problem, locations, meta, skipped, blocked } = buildVroomProblem({ services: vroomServices, vehicles: vroomVehicles, blackouts });
   const osrm = await osrmMatrix(locations);
   problem.matrix = osrm ?? estimateMatrix(locations);
 
@@ -173,6 +193,7 @@ export async function buildVroomPlan(
     services_count: preview.services.length,
     solvable_count: meta.partsByService.size,
     skipped,
+    blocked: [...collectiveBlocked, ...blocked],
     vehicles_count: problem.vehicles.length,
     matrix_source: osrm ? "osrm" : "stima",
     duration_ms: Date.now() - startedAt,

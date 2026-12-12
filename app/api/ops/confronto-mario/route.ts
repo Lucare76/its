@@ -177,5 +177,10 @@ function vroomItems(vroom: VroomPlanResult) {
       service_id: id, proposed_driver_name: null, proposed_vehicle_label: null, status: "unresolved",
       reason: { summary: ["VROOM: manca luogo con coordinate, orario o pax"] },
     })),
+    ...vroom.blocked.map((entry) => ({
+      service_id: entry.service_id, proposed_driver_name: null, proposed_vehicle_label: null,
+      status: entry.reason.includes("TUTTI") ? "manual" : "unresolved",
+      reason: { summary: [entry.reason] },
+    })),
   ];
 }

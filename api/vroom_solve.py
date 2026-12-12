@@ -30,6 +30,7 @@ def solve(problem):
         extra = {"max_tasks": int(v["max_tasks"])} if v.get("max_tasks") else {}
         data.add_vehicle(vroom.Vehicle(
             int(v["id"]), start=int(v["start"]), capacity=[int(v["capacity"])],
+            skills={int(x) for x in v.get("skills", [])},
             time_window=vroom.TimeWindow(int(v["tw"][0]), int(v["tw"][1])),
             costs=vroom.VehicleCosts(fixed=int(v.get("fixed", 0)), per_hour=int(v.get("per_hour", 3600))),
             **extra,
@@ -43,7 +44,8 @@ def solve(problem):
                 default_setup=int(st.get("setup", 0)), default_service=int(st.get("service", 0)),
                 time_windows=[vroom.TimeWindow(int(st["tw"][0]), int(st["tw"][1]))],
             ))
-        data.add_shipment(steps[0], steps[1], amount=vroom.Amount([int(s["amount"])]), priority=int(s.get("priority", 0)))
+        data.add_shipment(steps[0], steps[1], amount=vroom.Amount([int(s["amount"])]),
+                          skills={int(x) for x in s.get("skills", [])}, priority=int(s.get("priority", 0)))
 
     solution = data.solve(exploration_level=int(problem.get("exploration_level", 5)), nb_threads=int(problem.get("threads", 2)))
     routes = {}

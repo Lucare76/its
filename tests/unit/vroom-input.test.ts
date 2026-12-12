@@ -82,6 +82,49 @@ describe("buildVroomProblem", () => {
   });
 });
 
+describe("vincoli", () => {
+  it("convocazione TUTTI: ogni mezzo perde la fascia, il turno si divide in due pezzi", () => {
+    const { problem, meta } = buildVroomProblem({
+      services: [service({})],
+      vehicles: [vehicle({ from_min: 6 * 60, to_min: 20 * 60 })],
+      blackouts: [{ from_min: 15 * 60 + 20, to_min: 16 * 60 + 20 }],
+    });
+    expect(problem.vehicles.map((v) => v.tw)).toEqual([
+      [6 * 3600, (15 * 60 + 20) * 60], // prima del TUTTI: nessun margine
+      [(16 * 60 + 20) * 60, (20 * 60 + 30) * 60],
+    ]);
+    expect([...meta.vehicles.values()].every((v) => v.driver_name === "AUTISTA UNO")).toBe(true);
+  });
+
+  it("un turno tutto dentro la convocazione sparisce", () => {
+    const { problem } = buildVroomProblem({
+      services: [service({})],
+      vehicles: [vehicle({ from_min: 15 * 60 + 30, to_min: 16 * 60 })],
+      blackouts: [{ from_min: 15 * 60, to_min: 16 * 60 + 20 }],
+    });
+    expect(problem.vehicles).toHaveLength(0);
+  });
+
+  it("servizio bloccato: solo i mezzi del suo autista (abilità)", () => {
+    const { problem } = buildVroomProblem({
+      services: [service({ service_id: "libero" }), service({ service_id: "bloccato", locked_driver_id: "d2" })],
+      vehicles: [vehicle({}), vehicle({ driver_id: "d2", vehicle_id: "v2" }), vehicle({ driver_id: "d2", vehicle_id: "v3" })],
+    });
+    expect(problem.vehicles.map((v) => v.skills)).toEqual([[1], [2], [2]]);
+    expect(problem.shipments[0].skills).toBeUndefined();
+    expect(problem.shipments[1].skills).toEqual([2]);
+  });
+
+  it("bloccato su un autista senza mezzo: fuori da VROOM con il motivo", () => {
+    const { problem, blocked } = buildVroomProblem({
+      services: [service({ locked_driver_id: "assente" })],
+      vehicles: [vehicle({})],
+    });
+    expect(problem.shipments).toHaveLength(0);
+    expect(blocked).toEqual([{ service_id: "s1", reason: "VROOM: bloccato su un autista senza mezzo nella Disponibilità" }]);
+  });
+});
+
 describe("mapVroomSolution", () => {
   it("autista principale = parte più grande; parti elencate per i gruppi divisi", () => {
     const { meta } = buildVroomProblem({
