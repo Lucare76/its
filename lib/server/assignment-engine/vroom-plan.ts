@@ -17,6 +17,7 @@ import {
   estimateMatrix,
   hhmmToMinutes,
   mapVroomSolution,
+  relaxSoftSkills,
   type LatLng,
   type VroomAssignment,
   type VroomProblem,
@@ -153,8 +154,13 @@ export async function buildVroomPlan(
       origin,
       destination,
       locked_driver_id: lockedDriverByService.get(row.service_id) ?? null,
+      continent_leg: Boolean(row.continent_leg),
     };
   });
+
+  // Regola 4: autisti "coincidenze" (migrazione 0321; se la colonna manca, nessuno).
+  const continentResult = await admin.from("driver_profiles").select("id").eq("tenant_id", tenantId).eq("continent_priority", true);
+  const continentIds = new Set(continentResult.error ? [] : ((continentResult.data ?? []) as Array<{ id: string }>).map((row) => row.id));
 
   // Mezzi: uno per autista e per fascia di mezzo nella Disponibilità del giorno.
   const vehicleById = new Map(((vehiclesResult.data ?? []) as Array<{ id: string; label: string; capacity: number | null }>).map((v) => [v.id, v]));
@@ -177,6 +183,7 @@ export async function buildVroomPlan(
         driver_id: driver.id, driver_name: driver.full_name,
         vehicle_id: vehicle.id, vehicle_label: vehicle.label, capacity: vehicle.capacity,
         from_min: from, to_min: to,
+        continent_priority: continentIds.has(driver.id),
       });
     }
   }
@@ -186,7 +193,9 @@ export async function buildVroomPlan(
   const osrm = await osrmMatrix(locations);
   problem.matrix = osrm ?? estimateMatrix(locations);
 
-  const solution = await args.solve(problem);
+  let solution = await args.solve(problem);
+  const relaxed = relaxSoftSkills(problem, meta, solution);
+  if (relaxed) solution = await args.solve(relaxed);
   const { assignments, unassigned } = mapVroomSolution(meta, solution);
   return {
     date,
