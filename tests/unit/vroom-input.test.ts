@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  VROOM_CONTINENT_SKILL,
   buildVroomProblem,
+  relaxSoftSkills,
   estimateTravelSeconds,
   mapVroomSolution,
   vroomAccessKey,
@@ -122,6 +124,47 @@ describe("vincoli", () => {
     });
     expect(problem.shipments).toHaveLength(0);
     expect(blocked).toEqual([{ service_id: "s1", reason: "VROOM: bloccato su un autista senza mezzo nella Disponibilità" }]);
+  });
+});
+
+describe("regola 4: coincidenze col continente", () => {
+  const vehicles = [vehicle({}), vehicle({ driver_id: "zab", driver_name: "MARIO ZABATTA", vehicle_id: "vz", continent_priority: true })];
+
+  it("riserva le coincidenze ai mezzi dell'autista coincidenze", () => {
+    const { problem, meta } = buildVroomProblem({
+      services: [service({ service_id: "cont", continent_leg: true }), service({ service_id: "isola" })],
+      vehicles,
+    });
+    expect(problem.vehicles[1].skills).toContain(VROOM_CONTINENT_SKILL);
+    expect(problem.vehicles[0].skills).not.toContain(VROOM_CONTINENT_SKILL);
+    expect(problem.shipments[0].skills).toEqual([VROOM_CONTINENT_SKILL]);
+    expect(problem.shipments[1].skills).toBeUndefined();
+    expect(meta.softSkill.size).toBe(1);
+  });
+
+  it("senza autista coincidenze in turno nessuna riserva", () => {
+    const { problem } = buildVroomProblem({ services: [service({ continent_leg: true })], vehicles: [vehicle({})] });
+    expect(problem.shipments[0].skills).toBeUndefined();
+  });
+
+  it("se lui non può, la riserva si toglie e si ricalcola", () => {
+    const { problem, meta } = buildVroomProblem({
+      services: [service({ service_id: "a", continent_leg: true }), service({ service_id: "b", continent_leg: true })],
+      vehicles,
+    });
+    expect(relaxSoftSkills(problem, meta, { routes: [], unassigned: [] })).toBeNull();
+    const relaxed = relaxSoftSkills(problem, meta, { routes: [], unassigned: [2] })!;
+    expect(relaxed.shipments[0].skills).toEqual([VROOM_CONTINENT_SKILL]);
+    expect(relaxed.shipments[1].skills).toBeUndefined();
+    expect(meta.softSkill.has(2)).toBe(false);
+  });
+
+  it("un servizio bloccato resta al suo autista anche se è una coincidenza", () => {
+    const { problem } = buildVroomProblem({
+      services: [service({ continent_leg: true, locked_driver_id: "d1" })],
+      vehicles,
+    });
+    expect(problem.shipments[0].skills).toEqual([1]);
   });
 });
 

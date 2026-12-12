@@ -24,6 +24,8 @@ export type VroomServiceInput = {
   destination: LatLng | null;
   /** Assegnazione bloccata dall'operatore: solo i mezzi di questo autista. */
   locked_driver_id?: string | null;
+  /** Coincidenza col continente (regola 4 di Mario): prima all'autista "coincidenze". */
+  continent_leg?: boolean;
 };
 
 /** Fascia in cui nessun mezzo è libero (convocazione TUTTI), in minuti dalla mezzanotte. */
@@ -38,6 +40,8 @@ export type VroomVehicleInput = {
   /** Minuti dalla mezzanotte. */
   from_min: number;
   to_min: number;
+  /** Autista "coincidenze" (driver_profiles.continent_priority). */
+  continent_priority?: boolean;
 };
 
 export type VroomProblem = {
@@ -64,6 +68,8 @@ export type VroomMeta = {
   shipments: Map<number, { service_id: string; pax: number }>;
   vehicles: Map<number, VroomVehicleInput>;
   partsByService: Map<string, number[]>;
+  /** Spedizioni con un'abilità "di preferenza": si tolgono se nessuno può farle. */
+  softSkill: Map<number, number>;
 };
 
 export type VroomAssignment = {
@@ -80,6 +86,8 @@ export type VroomAssignment = {
 export const VROOM_DEPOT: LatLng = { lat: 40.7437, lng: 13.9447 }; // Ischia Porto
 export const VROOM_SPLIT_MAX = 25;
 export const VROOM_SLACK = 1.5;
+/** Abilità dei mezzi dell'autista "coincidenze" (fuori dal campo degli id autista). */
+export const VROOM_CONTINENT_SKILL = 100000;
 
 export function hhmmToMinutes(value: string | null | undefined): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(value ?? "");
@@ -120,7 +128,8 @@ export function buildVroomProblem(args: {
   };
   const depot = loc(args.depot ?? VROOM_DEPOT);
 
-  const meta: VroomMeta = { shipments: new Map(), vehicles: new Map(), partsByService: new Map() };
+  const meta: VroomMeta = { shipments: new Map(), vehicles: new Map(), partsByService: new Map(), softSkill: new Map() };
+  const continentDriverOnDuty = args.vehicles.some((vehicle) => vehicle.continent_priority && vehicle.capacity > 0);
   const shipments: VroomProblem["shipments"] = [];
   const skipped: string[] = [];
   const blocked: Array<{ service_id: string; reason: string }> = [];
@@ -161,11 +170,13 @@ export function buildVroomProblem(args: {
       nextShipment += 1;
       ids.push(nextShipment);
       meta.shipments.set(nextShipment, { service_id: service.service_id, pax: amount });
+      const continentFirst = lockedSkill === undefined && service.continent_leg && continentDriverOnDuty;
+      if (continentFirst) meta.softSkill.set(nextShipment, VROOM_CONTINENT_SKILL);
       shipments.push({
         id: nextShipment,
         amount,
         priority: 50,
-        ...(lockedSkill !== undefined ? { skills: [lockedSkill] } : {}),
+        ...(lockedSkill !== undefined ? { skills: [lockedSkill] } : continentFirst ? { skills: [VROOM_CONTINENT_SKILL] } : {}),
         pickup: { loc: o, tw: pickupTw, setup: 150, service: 30 },
         delivery: { loc: d, tw: deliveryTw, setup: 90, service: 30 },
       });
@@ -203,7 +214,7 @@ export function buildVroomProblem(args: {
       fixed: 0,
       per_hour: 3600,
       max_tasks: 2 * quota,
-      skills: [skillByDriver.get(vehicle.driver_id)!],
+      skills: vehicle.continent_priority ? [skillByDriver.get(vehicle.driver_id)!, VROOM_CONTINENT_SKILL] : [skillByDriver.get(vehicle.driver_id)!],
     };
   });
 
@@ -213,6 +224,26 @@ export function buildVroomProblem(args: {
     meta,
     skipped,
     blocked,
+  };
+}
+
+/**
+ * Regola 4 "di preferenza": se una coincidenza riservata all'autista coincidenze resta
+ * scoperta (lui è già occupato), le si toglie la riserva e si ricalcola tutto.
+ * Restituisce il problema da ricalcolare, o null se non serve.
+ */
+export function relaxSoftSkills(problem: VroomProblem, meta: VroomMeta, solution: VroomSolution): VroomProblem | null {
+  const unassigned = new Set(solution.unassigned.filter((id) => meta.softSkill.has(id)));
+  if (!unassigned.size) return null;
+  for (const id of unassigned) meta.softSkill.delete(id);
+  return {
+    ...problem,
+    shipments: problem.shipments.map((shipment) => {
+      if (!unassigned.has(shipment.id)) return shipment;
+      const { skills: _dropped, ...rest } = shipment;
+      void _dropped;
+      return rest;
+    }),
   };
 }
 
