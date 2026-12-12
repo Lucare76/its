@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   VROOM_CONTINENT_SKILL,
+  VROOM_SIDE_PENALTY,
+  buildCostMatrix,
   buildVroomProblem,
+  islandSide,
   relaxSoftSkills,
   estimateTravelSeconds,
   mapVroomSolution,
@@ -165,6 +168,38 @@ describe("regola 4: coincidenze col continente", () => {
       vehicles,
     });
     expect(problem.shipments[0].skills).toEqual([1]);
+  });
+});
+
+describe("regola 2: lati dell'isola", () => {
+  it("riconosce i lati; Casamicciola va con tutti e due", () => {
+    expect(islandSide("Forio")).toBe("west");
+    expect(islandSide("Lacco Ameno")).toBe("west");
+    expect(islandSide("Serrara Fontana")).toBe("west");
+    expect(islandSide("Ischia Porto")).toBe("east");
+    expect(islandSide("Barano d'Ischia")).toBe("east");
+    expect(islandSide("Casamicciola Terme")).toBe("both");
+    expect(islandSide("Napoli")).toBeNull();
+    expect(islandSide(null)).toBeNull();
+  });
+
+  it("il lato si lega al luogo dell'hotel (ritiro per le partenze, consegna per gli arrivi)", () => {
+    const { locationSides } = buildVroomProblem({
+      services: [
+        service({ service_id: "p", origin: HOTEL_A, destination: PORTO, side: "west" }),
+        service({ service_id: "a", kind: "other", origin: PORTO, destination: HOTEL_B, side: "east" }),
+      ],
+      vehicles: [vehicle({})],
+    });
+    expect(locationSides).toEqual([null, "west", "east"]); // porto, hotel A, hotel B
+  });
+
+  it("penalità solo tra ovest ed est", () => {
+    const costs = buildCostMatrix([[0, 100, 100, 100], [100, 0, 100, 100], [100, 100, 0, 100], [100, 100, 100, 0]], [null, "west", "east", "both"]);
+    expect(costs[1][2]).toBe(100 + VROOM_SIDE_PENALTY);
+    expect(costs[2][1]).toBe(100 + VROOM_SIDE_PENALTY);
+    expect(costs[1][3]).toBe(100);
+    expect(costs[0][1]).toBe(100);
   });
 });
 

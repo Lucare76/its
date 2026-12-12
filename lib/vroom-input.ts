@@ -26,7 +26,12 @@ export type VroomServiceInput = {
   locked_driver_id?: string | null;
   /** Coincidenza col continente (regola 4 di Mario): prima all'autista "coincidenze". */
   continent_leg?: boolean;
+  /** Lato dell'isola dell'hotel (regola 2 di Mario). */
+  side?: IslandSide | null;
 };
+
+/** Ovest = Forio, Lacco, Serrara; est = Ischia, Barano; Casamicciola va con tutti e due. */
+export type IslandSide = "west" | "east" | "both";
 
 /** Fascia in cui nessun mezzo è libero (convocazione TUTTI), in minuti dalla mezzanotte. */
 export type VroomBlackout = { from_min: number; to_min: number };
@@ -46,6 +51,8 @@ export type VroomVehicleInput = {
 
 export type VroomProblem = {
   matrix: number[][];
+  /** Costi (secondi + penalità di zona); se mancano, VROOM usa i tempi. */
+  costs?: number[][];
   vehicles: Array<{ id: number; start: number; capacity: number; tw: [number, number]; fixed: number; per_hour: number; max_tasks?: number; skills: number[] }>;
   shipments: Array<{
     id: number;
@@ -86,8 +93,28 @@ export type VroomAssignment = {
 export const VROOM_DEPOT: LatLng = { lat: 40.7437, lng: 13.9447 }; // Ischia Porto
 export const VROOM_SPLIT_MAX = 25;
 export const VROOM_SLACK = 1.5;
+/** Penalità (in secondi di costo) per passare da un hotel dell'ovest a uno dell'est nello stesso giro. */
+export const VROOM_SIDE_PENALTY = 1200;
 /** Abilità dei mezzi dell'autista "coincidenze" (fuori dal campo degli id autista). */
 export const VROOM_CONTINENT_SKILL = 100000;
+
+export function islandSide(text: string | null | undefined): IslandSide | null {
+  const value = String(text ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  if (!value.trim()) return null;
+  if (/casamicciola/.test(value)) return "both";
+  if (/(forio|lacco|serrara|sant.?angelo|fontana|panza|citara|cuotto)/.test(value)) return "west";
+  if (/(ischia|barano|testaccio|fiaiano|cartaromana|campagnano)/.test(value)) return "east";
+  return null;
+}
+
+/** Tempi + penalità quando un giro passa da un lato all'altro dell'isola (Casamicciola esclusa). */
+export function buildCostMatrix(durations: number[][], locationSides: Array<IslandSide | null>, penalty = VROOM_SIDE_PENALTY): number[][] {
+  return durations.map((row, i) => row.map((value, j) => {
+    const a = locationSides[i];
+    const b = locationSides[j];
+    return value + ((a === "west" && b === "east") || (a === "east" && b === "west") ? penalty : 0);
+  }));
+}
 
 export function hhmmToMinutes(value: string | null | undefined): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(value ?? "");
@@ -115,7 +142,7 @@ export function buildVroomProblem(args: {
   depot?: LatLng;
   slack?: number;
   blackouts?: VroomBlackout[];
-}): { problem: VroomProblem; locations: LatLng[]; meta: VroomMeta; skipped: string[]; blocked: Array<{ service_id: string; reason: string }> } {
+}): { problem: VroomProblem; locations: LatLng[]; locationSides: Array<IslandSide | null>; meta: VroomMeta; skipped: string[]; blocked: Array<{ service_id: string; reason: string }> } {
   const locations: LatLng[] = [];
   const indexByKey = new Map<string, number>();
   const loc = (point: LatLng) => {
@@ -132,6 +159,7 @@ export function buildVroomProblem(args: {
   const continentDriverOnDuty = args.vehicles.some((vehicle) => vehicle.continent_priority && vehicle.capacity > 0);
   const shipments: VroomProblem["shipments"] = [];
   const skipped: string[] = [];
+  const sideByLocation = new Map<number, IslandSide | null>();
   const blocked: Array<{ service_id: string; reason: string }> = [];
   // Una "abilità" per autista: i servizi bloccati la richiedono, così VROOM li dà solo ai suoi mezzi.
   const skillByDriver = new Map<string, number>();
@@ -151,6 +179,11 @@ export function buildVroomProblem(args: {
     }
     const o = loc(service.origin);
     const d = loc(service.destination);
+    if (service.side) {
+      const hotel = service.kind === "departure" ? o : d;
+      const known = sideByLocation.get(hotel);
+      sideByLocation.set(hotel, known === undefined || known === service.side ? service.side : null);
+    }
     const t0 = t * 60;
     let pickupTw: [number, number];
     let deliveryTw: [number, number];
@@ -221,6 +254,7 @@ export function buildVroomProblem(args: {
   return {
     problem: { matrix: [], vehicles, shipments, exploration_level: 5, threads: 2 },
     locations,
+    locationSides: locations.map((_, index) => sideByLocation.get(index) ?? null),
     meta,
     skipped,
     blocked,
