@@ -26,6 +26,8 @@ def solve(problem):
 
     data = vroom.Input()
     data.set_durations_matrix(profile="car", matrix_input=problem["matrix"])
+    if problem.get("costs"):
+        data.set_costs_matrix(profile="car", matrix_input=problem["costs"])
     for v in problem["vehicles"]:
         extra = {"max_tasks": int(v["max_tasks"])} if v.get("max_tasks") else {}
         data.add_vehicle(vroom.Vehicle(
