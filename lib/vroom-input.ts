@@ -22,7 +22,12 @@ export type VroomServiceInput = {
   pax: number | null;
   origin: LatLng | null;
   destination: LatLng | null;
+  /** Assegnazione bloccata dall'operatore: solo i mezzi di questo autista. */
+  locked_driver_id?: string | null;
 };
+
+/** Fascia in cui nessun mezzo è libero (convocazione TUTTI), in minuti dalla mezzanotte. */
+export type VroomBlackout = { from_min: number; to_min: number };
 
 export type VroomVehicleInput = {
   driver_id: string;
@@ -37,11 +42,12 @@ export type VroomVehicleInput = {
 
 export type VroomProblem = {
   matrix: number[][];
-  vehicles: Array<{ id: number; start: number; capacity: number; tw: [number, number]; fixed: number; per_hour: number; max_tasks?: number }>;
+  vehicles: Array<{ id: number; start: number; capacity: number; tw: [number, number]; fixed: number; per_hour: number; max_tasks?: number; skills: number[] }>;
   shipments: Array<{
     id: number;
     amount: number;
     priority: number;
+    skills?: number[];
     pickup: { loc: number; tw: [number, number]; setup: number; service: number };
     delivery: { loc: number; tw: [number, number]; setup: number; service: number };
   }>;
@@ -100,7 +106,8 @@ export function buildVroomProblem(args: {
   vehicles: VroomVehicleInput[];
   depot?: LatLng;
   slack?: number;
-}): { problem: VroomProblem; locations: LatLng[]; meta: VroomMeta; skipped: string[] } {
+  blackouts?: VroomBlackout[];
+}): { problem: VroomProblem; locations: LatLng[]; meta: VroomMeta; skipped: string[]; blocked: Array<{ service_id: string; reason: string }> } {
   const locations: LatLng[] = [];
   const indexByKey = new Map<string, number>();
   const loc = (point: LatLng) => {
@@ -116,8 +123,17 @@ export function buildVroomProblem(args: {
   const meta: VroomMeta = { shipments: new Map(), vehicles: new Map(), partsByService: new Map() };
   const shipments: VroomProblem["shipments"] = [];
   const skipped: string[] = [];
+  const blocked: Array<{ service_id: string; reason: string }> = [];
+  // Una "abilità" per autista: i servizi bloccati la richiedono, così VROOM li dà solo ai suoi mezzi.
+  const skillByDriver = new Map<string, number>();
+  for (const vehicle of args.vehicles) if (!skillByDriver.has(vehicle.driver_id)) skillByDriver.set(vehicle.driver_id, skillByDriver.size + 1);
   let nextShipment = 0;
   for (const service of args.services) {
+    const lockedSkill = service.locked_driver_id ? skillByDriver.get(service.locked_driver_id) : undefined;
+    if (service.locked_driver_id && lockedSkill === undefined) {
+      blocked.push({ service_id: service.service_id, reason: "VROOM: bloccato su un autista senza mezzo nella Disponibilità" });
+      continue;
+    }
     const t = hhmmToMinutes(service.time);
     const pax = service.pax ?? 0;
     if (!service.origin || !service.destination || t === null || pax <= 0) {
@@ -149,6 +165,7 @@ export function buildVroomProblem(args: {
         id: nextShipment,
         amount,
         priority: 50,
+        ...(lockedSkill !== undefined ? { skills: [lockedSkill] } : {}),
         pickup: { loc: o, tw: pickupTw, setup: 150, service: 30 },
         delivery: { loc: d, tw: deliveryTw, setup: 90, service: 30 },
       });
@@ -156,10 +173,22 @@ export function buildVroomProblem(args: {
     meta.partsByService.set(service.service_id, ids);
   }
 
-  const usable = args.vehicles.filter((vehicle) => vehicle.to_min > vehicle.from_min && vehicle.capacity > 0);
-  const totalMinutes = usable.reduce((sum, vehicle) => sum + (vehicle.to_min - vehicle.from_min), 0);
+  // Le convocazioni TUTTI tolgono a ogni mezzo la loro fascia: il turno si divide in pezzi.
+  const blackouts = [...(args.blackouts ?? [])].sort((a, b) => a.from_min - b.from_min);
+  const pieces = args.vehicles.filter((vehicle) => vehicle.capacity > 0).flatMap((vehicle) => {
+    const out: Array<VroomVehicleInput & { openEnd: boolean }> = [];
+    let from = vehicle.from_min;
+    for (const blackout of blackouts) {
+      if (blackout.to_min <= from || blackout.from_min >= vehicle.to_min) continue;
+      if (blackout.from_min > from) out.push({ ...vehicle, from_min: from, to_min: blackout.from_min, openEnd: false });
+      from = Math.max(from, blackout.to_min);
+    }
+    if (vehicle.to_min > from) out.push({ ...vehicle, from_min: from, to_min: vehicle.to_min, openEnd: true });
+    return out.filter((piece) => piece.to_min > piece.from_min);
+  });
+  const totalMinutes = pieces.reduce((sum, vehicle) => sum + (vehicle.to_min - vehicle.from_min), 0);
   const slack = args.slack ?? VROOM_SLACK;
-  const vehicles: VroomProblem["vehicles"] = usable.map((vehicle, index) => {
+  const vehicles: VroomProblem["vehicles"] = pieces.map(({ openEnd, ...vehicle }, index) => {
     const id = index + 1;
     meta.vehicles.set(id, vehicle);
     const quota = totalMinutes > 0
@@ -169,10 +198,12 @@ export function buildVroomProblem(args: {
       id,
       start: depot,
       capacity: vehicle.capacity,
-      tw: [vehicle.from_min * 60, vehicle.to_min * 60 + 30 * 60],
+      // Fine turno: 30 minuti per l'ultima consegna; prima di un TUTTI nessun margine.
+      tw: [vehicle.from_min * 60, (vehicle.to_min + (openEnd ? 30 : 0)) * 60],
       fixed: 0,
       per_hour: 3600,
       max_tasks: 2 * quota,
+      skills: [skillByDriver.get(vehicle.driver_id)!],
     };
   });
 
@@ -181,6 +212,7 @@ export function buildVroomProblem(args: {
     locations,
     meta,
     skipped,
+    blocked,
   };
 }
 
