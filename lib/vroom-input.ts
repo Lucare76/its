@@ -72,6 +72,8 @@ export type VroomMeta = {
   softSkill: Map<number, number>;
 };
 
+export type VroomPassengerCoverage = { requested: number; covered: number };
+
 export type VroomAssignment = {
   service_id: string;
   driver_id: string;
@@ -79,6 +81,7 @@ export type VroomAssignment = {
   vehicle_label: string;
   /** Un giro per mezzo usato: "vroom-<n>". */
   giro: string;
+  coverage: VroomPassengerCoverage;
   /** Solo per i gruppi divisi su piu' mezzi. */
   parts: Array<{ driver_id: string; driver_name: string; vehicle_label: string; pax: number }> | null;
 };
@@ -255,10 +258,12 @@ export function mapVroomSolution(meta: VroomMeta, solution: VroomSolution): { as
       if (step.type === "pickup") vehicleByShipment.set(step.id, route.vehicle_id);
     }
   }
+  const reportedUnassigned = new Set(solution.unassigned);
   const assignments: VroomAssignment[] = [];
   const unassigned: string[] = [];
   for (const [serviceId, ids] of meta.partsByService) {
     const parts = ids.flatMap((id) => {
+      if (reportedUnassigned.has(id)) return [];
       const vehicleId = vehicleByShipment.get(id);
       const vehicle = vehicleId === undefined ? undefined : meta.vehicles.get(vehicleId);
       const shipment = meta.shipments.get(id);
@@ -277,6 +282,10 @@ export function mapVroomSolution(meta: VroomMeta, solution: VroomSolution): { as
       driver_name: main.driver_name,
       vehicle_label: main.vehicle_label,
       giro: `vroom-${main.vehicleId}`,
+      coverage: {
+        requested: ids.reduce((sum, id) => sum + (meta.shipments.get(id)?.pax ?? 0), 0),
+        covered: parts.reduce((sum, part) => sum + part.pax, 0),
+      },
       parts: parts.length > 1 ? parts.map(({ driver_id, driver_name, vehicle_label, pax }) => ({ driver_id, driver_name, vehicle_label, pax })) : null,
     });
   }

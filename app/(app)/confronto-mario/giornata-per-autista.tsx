@@ -1,22 +1,26 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { normText, type MarioRow } from "@/lib/mario-comparison";
+import { formatPassengerCoverage, normText, type MarioRow } from "@/lib/mario-comparison";
+import type { VroomPassengerCoverage } from "@/lib/vroom-input";
 
 export type GiornataLine = {
   row: MarioRow;
   serviceId: string | null;
   planDriver: string | null;
   planVehicle?: string | null;
+  partialCoverage?: VroomPassengerCoverage;
   service: { time: string | null; customer_name: string | null; hotel_name: string | null; pax: number | null; direction?: string | null } | null;
 };
 export type ExtraPlanService = {
   id: string; time: string | null; customer_name: string | null; hotel_name: string | null; pax: number | null;
   direction: string | null; driver: string | null; vehicle: string | null;
+  partialCoverage?: VroomPassengerCoverage;
 };
 
 type PlanEntry = {
   key: string; time: string; label: string; place: string; pax: number | null; vehicle: string | null;
+  partialCoverage?: VroomPassengerCoverage;
   marioDrivers: string[] | null; // null = servizio non presente nella lista di Mario
 };
 
@@ -67,6 +71,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
         place: `${line.row.da} → ${line.row.a}`,
         pax: line.service?.pax ?? line.row.pax,
         vehicle: line.planVehicle ?? null,
+        partialCoverage: line.partialCoverage,
         marioDrivers: line.row.drivers,
       }));
     const fromExtra: PlanEntry[] = extraPlan
@@ -78,6 +83,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
         place: `${extra.direction === "departure" ? "partenza da" : "arrivo a"} ${extra.hotel_name ?? "?"}`,
         pax: extra.pax,
         vehicle: extra.vehicle,
+        partialCoverage: extra.partialCoverage,
         marioDrivers: null,
       }));
     return [...fromLines, ...fromExtra].sort((a, b) => a.time.localeCompare(b.time));
@@ -95,7 +101,8 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
         const left = marioColumn(marioKey);
         const right = planColumn(planDriver);
         const vehicles = [...new Set(right.map((entry) => entry.vehicle).filter(Boolean))];
-        const shared = left.filter((line) => planDriver && hasPlanDriver(line.planDriver, planDriver)).length;
+        const shared = left.filter((line) => !line.partialCoverage && planDriver && hasPlanDriver(line.planDriver, planDriver)).length;
+        const partial = right.filter((entry) => entry.partialCoverage).length;
         return (
           <div key={marioKey} className="rounded-xl border border-slate-200 bg-white">
             <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-2">
@@ -106,12 +113,12 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
                 <option value="">— nessuno —</option>
                 {planDrivers.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
-              <span className="text-xs text-slate-500">{right.length} servizi{vehicles.length ? ` · ${vehicles.join(", ")}` : ""} · {shared} in comune</span>
+              <span className="text-xs text-slate-500">{partial ? `Completi: ${right.length - partial} · Parziali: ${partial}` : `${right.length} servizi`}{vehicles.length ? ` · ${vehicles.join(", ")}` : ""} · {shared} in comune</span>
             </div>
             <div className="grid gap-0 md:grid-cols-2">
               <ul className="divide-y divide-slate-100 border-slate-100 text-sm md:border-r">
                 {left.map((line) => {
-                  const together = Boolean(planDriver && hasPlanDriver(line.planDriver, planDriver));
+                  const together = Boolean(!line.partialCoverage && planDriver && hasPlanDriver(line.planDriver, planDriver));
                   return (
                     <li key={line.row.rowNumber} className={`flex gap-2 px-3 py-1.5 ${together ? "bg-emerald-50" : ""}`}>
                       <span className="w-11 shrink-0 font-semibold">{timeKey(line.row.time)}</span>
@@ -120,7 +127,8 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
                         <span className="block truncate text-xs text-slate-500">{line.row.da} → {line.row.a} · {line.row.pax ?? "?"} pax{line.row.drivers.length > 1 ? ` · con ${line.row.drivers.filter((n) => normText(n) !== marioKey).join(", ")}` : ""}</span>
                       </span>
                       <span className="shrink-0 text-xs">
-                        {!line.serviceId ? <span className="text-slate-400">non nel gestionale</span>
+                        {line.partialCoverage ? <span className="text-amber-900">{formatPassengerCoverage(line.partialCoverage)}</span>
+                          : !line.serviceId ? <span className="text-slate-400">non nel gestionale</span>
                           : together ? null
                           : line.planDriver ? <span className="text-amber-800">piano: {line.planDriver}</span>
                           : <span className="text-red-700">piano: nessuno</span>}
@@ -132,7 +140,7 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
               <ul className="divide-y divide-slate-100 text-sm">
                 {right.length === 0 ? <li className="px-3 py-2 text-xs text-slate-400">Nessun servizio nel piano.</li> : null}
                 {right.map((entry) => {
-                  const together = Boolean(entry.marioDrivers?.some((name) => normText(name) === marioKey));
+                  const together = Boolean(!entry.partialCoverage && entry.marioDrivers?.some((name) => normText(name) === marioKey));
                   return (
                     <li key={entry.key} className={`flex gap-2 px-3 py-1.5 ${together ? "bg-emerald-50" : ""}`}>
                       <span className="w-11 shrink-0 font-semibold">{entry.time}</span>
@@ -141,7 +149,8 @@ export function GiornataPerAutista({ lines, extraPlan, giroMap }: {
                         <span className="block truncate text-xs text-slate-500">{entry.place} · {entry.pax ?? "?"} pax</span>
                       </span>
                       <span className="shrink-0 text-xs">
-                        {together ? null
+                        {entry.partialCoverage ? <span className="text-amber-900">{formatPassengerCoverage(entry.partialCoverage)}</span>
+                          : together ? null
                           : entry.marioDrivers ? <span className="text-amber-800">Mario: {entry.marioDrivers.join(" + ")}</span>
                           : <span className="text-slate-400">fuori lista</span>}
                       </span>

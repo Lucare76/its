@@ -108,8 +108,11 @@ export async function POST(request: NextRequest) {
       const split = (item.reason as { details?: { split?: Array<{ driver_name?: string }> } } | null)?.details?.split;
       return Array.isArray(split) ? split.map((part) => part.driver_name).filter((name): name is string => Boolean(name)) : undefined;
     };
+    const coverageByService = new Map(vroom?.assignments.map((item) => [item.service_id, item.coverage] as const));
+    const partialByService = new Map([...coverageByService].filter(([, coverage]) => coverage.covered < coverage.requested));
     const result = compareWithMario(marioRows, matches, items.map((item) => ({
       serviceId: item.service_id, driver: item.proposed_driver_name, drivers: splitDrivers(item),
+      coverage: coverageByService.get(item.service_id),
     })));
     const byId = new Map(services.map((s) => [s.id, s]));
     const matchedIds = new Set(matches.values());
@@ -119,7 +122,7 @@ export async function POST(request: NextRequest) {
     const reasons: Record<string, number> = {};
     for (const id of matchedIds) {
       const item = itemById.get(id);
-      const key = !item ? "assente" : splitDrivers(item)?.length ? "gruppo_diviso" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
+      const key = partialByService.has(id) ? "copertura_parziale" : !item ? "assente" : splitDrivers(item)?.length ? "gruppo_diviso" : item.proposed_driver_name ? item.status : `${item.status}_senza_autista`;
       planStatus[key] = (planStatus[key] ?? 0) + 1;
       if (item && !item.proposed_driver_name && !splitDrivers(item)?.length) {
         const summary = Array.isArray(item.reason?.summary) ? String(item.reason?.summary[0] ?? "") : "";
@@ -145,7 +148,9 @@ export async function POST(request: NextRequest) {
           ...service,
           driver: itemById.get(service.id)!.proposed_driver_name,
           vehicle: itemById.get(service.id)!.proposed_vehicle_label,
+          partialCoverage: partialByService.get(service.id),
         })),
+      partial_services: [...partialByService].map(([id, coverage]) => ({ id, service: byId.get(id) ?? null, coverage })),
       plan_status: planStatus,
       plan_reasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 8),
       services_total: services.length,

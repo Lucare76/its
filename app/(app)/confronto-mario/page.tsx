@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput, PageHeader, SectionCard } from "@/components/ui";
 import { getToken } from "@/lib/supabase/client";
-import { GiornataPerAutista, type ExtraPlanService, type GiornataLine } from "./giornata-per-autista";
-import { EXTERNAL_COMPANY, countExternalRows, applyDriverAliases, autoDriverAliases, normText, parseMarioSheet, type MarioRow } from "@/lib/mario-comparison";
+import { GiornataPerAutista, type ExtraPlanService } from "./giornata-per-autista";
+import { EXTERNAL_COMPANY, countExternalRows, applyDriverAliases, autoDriverAliases, normText, parseMarioSheet, formatPassengerCoverage, type ComparableService, type ComparisonLine, type MarioRow } from "@/lib/mario-comparison";
+import type { VroomPassengerCoverage } from "@/lib/vroom-input";
 
-type Line = {
-  row: MarioRow; serviceId: string | null; planDriver: string | null; equivalentDriver: string | null;
-  sameDriver: boolean; sameGiro: boolean;
+type Line = ComparisonLine & {
   service: { time: string | null; customer_name: string | null; hotel_name: string | null; pax: number | null } | null;
 };
 type Result = {
@@ -29,6 +28,7 @@ const PLAN_STATUS_LABEL: Record<string, string> = {
   manual_senza_autista: "senza autista (TUTTI/manuale)",
   gruppo_diviso: "gruppo diviso su più mezzi (proposta)",
   vroom: "proposto da VROOM",
+  copertura_parziale: "copertura parziale",
 };
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : "—");
 
@@ -47,6 +47,7 @@ export default function ConfrontoMarioPage() {
   const [totals, setTotals] = useState<{ services_total: number; services_unmatched: number } | null>(null);
   const [planStatus, setPlanStatus] = useState<Record<string, number>>({});
   const [planReasons, setPlanReasons] = useState<Array<[string, number]>>([]);
+  const [partialServices, setPartialServices] = useState<Array<{ id: string; service: ComparableService | null; coverage: VroomPassengerCoverage }>>([]);
   const [extraPlan, setExtraPlan] = useState<ExtraPlanService[]>([]);
   const [view, setView] = useState<"autisti" | "servizi">("autisti");
   const [onlyDiff, setOnlyDiff] = useState(true);
@@ -125,6 +126,7 @@ export default function ConfrontoMarioPage() {
     setTotals({ services_total: json.services_total, services_unmatched: json.services_unmatched });
     setPlanStatus(json.plan_status ?? {});
     setPlanReasons(json.plan_reasons ?? []);
+    setPartialServices(json.partial_services ?? []);
     setExtraPlan(json.extra_plan ?? []);
     setVroomInfo(json.vroom ?? null);
     setMessage(null);
@@ -209,6 +211,17 @@ export default function ConfrontoMarioPage() {
 
       {result ? (
         <>
+          {partialServices.length > 0 ? (
+            <SectionCard title="Gruppi non interamente coperti da VROOM" className="mb-4">
+              <ul className="space-y-1 text-sm">
+                {partialServices.map(({ id, service, coverage }) => (
+                  <li key={id} className="text-amber-900">
+                    {[service?.time, service?.customer_name || service?.hotel_name].filter(Boolean).join(" · ") || "Servizio"}: <strong>{formatPassengerCoverage(coverage)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
+          ) : null}
           <div className="mb-4 grid gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
               <p className="text-xs font-semibold text-violet-700">Stessi giri</p>
@@ -236,7 +249,7 @@ export default function ConfrontoMarioPage() {
               <p className="mb-1 text-xs font-semibold text-slate-500">Cosa ha fatto il piano sui servizi confrontati</p>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(planStatus).sort((a, b) => b[1] - a[1]).map(([key, count]) => (
-                  <span key={key} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${key.includes("senza") || key === "assente" ? "bg-red-50 text-red-800" : key === "manual" ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-800"}`}>
+                  <span key={key} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${key.includes("senza") || key === "assente" ? "bg-red-50 text-red-800" : key === "copertura_parziale" ? "bg-amber-100 text-amber-900" : key === "manual" ? "bg-slate-100 text-slate-700" : "bg-emerald-50 text-emerald-800"}`}>
                     {PLAN_STATUS_LABEL[key] ?? key}: {count}
                   </span>
                 ))}
@@ -269,7 +282,7 @@ export default function ConfrontoMarioPage() {
 
           {view === "autisti" ? (
             <SectionCard title="Giornata per autista: Mario a sinistra, piano a destra" className="mb-4">
-              <GiornataPerAutista lines={result.lines as unknown as GiornataLine[]} extraPlan={extraPlan} giroMap={result.giroMap} />
+              <GiornataPerAutista lines={result.lines} extraPlan={extraPlan} giroMap={result.giroMap} />
             </SectionCard>
           ) : null}
 
@@ -295,7 +308,8 @@ export default function ConfrontoMarioPage() {
                       <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{line.row.drivers.join(" + ")}</td>
                       <td className="whitespace-nowrap px-2 py-1.5">{line.planDriver ?? <span className="text-red-700">non assegnato</span>}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-xs">
-                        {line.sameGiro ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">stesso giro</span>
+                        {line.partialCoverage ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900">{formatPassengerCoverage(line.partialCoverage)}</span>
+                          : line.sameGiro ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">stesso giro</span>
                           : line.sameDriver ? <span className="rounded-full bg-blue-100 px-2 py-0.5 font-bold text-blue-800">stesso autista</span>
                           : <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">diverso{line.equivalentDriver ? ` (giro di ${line.equivalentDriver})` : ""}</span>}
                       </td>

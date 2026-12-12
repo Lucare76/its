@@ -13,6 +13,8 @@
  * I servizi "TUTTI" sono esclusi (si confrontano con lo Smistamento).
  */
 
+import type { VroomPassengerCoverage } from "./vroom-input";
+
 export type MarioRow = {
   rowNumber: number;
   driverRaw: string;
@@ -167,11 +169,15 @@ export function matchRows(rows: MarioRow[], services: ComparableService[], thres
   return byRow;
 }
 
+export const formatPassengerCoverage = ({ covered, requested }: VroomPassengerCoverage) =>
+  `${covered}/${requested} coperti · ${requested - covered} da assegnare`;
+
 export type PlanAssignment = {
   serviceId: string;
   driver: string | null;
   /** Gruppo diviso su più mezzi (solo proposta): tutti gli autisti coinvolti. */
   drivers?: string[];
+  coverage?: VroomPassengerCoverage;
 };
 
 /**
@@ -217,6 +223,7 @@ export type ComparisonLine = {
   equivalentDriver: string | null;
   sameDriver: boolean;
   sameGiro: boolean;
+  partialCoverage?: VroomPassengerCoverage;
 };
 
 export type ComparisonResult = {
@@ -237,7 +244,10 @@ export type ComparisonResult = {
  * scelto uno dei due, ma non entrano nel calcolo dei giri).
  */
 export function compareWithMario(rows: MarioRow[], matches: Map<number, string>, plan: PlanAssignment[]): ComparisonResult {
-  const planByService = new Map(plan.map((p) => [p.serviceId, p.driver ? normText(p.driver) : null]));
+  const partialByService = new Map(plan.flatMap(({ serviceId, coverage }) =>
+    coverage && coverage.covered < coverage.requested ? [[serviceId, coverage] as const] : [],
+  ));
+  const planByService = new Map(plan.map((p) => [p.serviceId, p.driver && !partialByService.has(p.serviceId) ? normText(p.driver) : null]));
   const planSets = new Map(plan.map((p) => [p.serviceId, (p.drivers?.length ? p.drivers : p.driver ? [p.driver] : []).map(normText)]));
   const planName = new Map(plan.flatMap((p) => (p.drivers?.length ? p.drivers : p.driver ? [p.driver] : [])).map((name) => [normText(name), name]));
   const sameName = (a: string, b: string) => a === b || a.split(" ")[0] === b.split(" ")[0];
@@ -273,6 +283,7 @@ export function compareWithMario(rows: MarioRow[], matches: Map<number, string>,
   const lines: ComparisonLine[] = relevant.map((row) => {
     const serviceId = matches.get(row.rowNumber) ?? null;
     const planDrivers = serviceId ? planSets.get(serviceId) ?? [] : [];
+    const partialCoverage = serviceId ? partialByService.get(serviceId) : undefined;
     const marioKeys = row.drivers.map(normText);
     const equivalent = row.drivers.length === 1 ? giro.get(marioKeys[0]) ?? null : null;
     // Gruppi divisi (Mario e/o piano su più autisti): stesso giro se almeno metà degli
@@ -285,8 +296,9 @@ export function compareWithMario(rows: MarioRow[], matches: Map<number, string>,
       row, serviceId,
       planDriver: planDrivers.length ? planDrivers.map((key) => planName.get(key) ?? key).join(" + ") : null,
       equivalentDriver: equivalent ? planName.get(equivalent) ?? equivalent : null,
-      sameDriver: planDrivers.some((planKey) => marioKeys.some((key) => sameName(key, planKey))),
-      sameGiro: planDrivers.length > 0 && sameGiro,
+      sameDriver: !partialCoverage && planDrivers.some((planKey) => marioKeys.some((key) => sameName(key, planKey))),
+      sameGiro: !partialCoverage && planDrivers.length > 0 && sameGiro,
+      ...(partialCoverage ? { partialCoverage } : {}),
     };
   });
 
