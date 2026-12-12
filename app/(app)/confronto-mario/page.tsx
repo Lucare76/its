@@ -28,6 +28,7 @@ const PLAN_STATUS_LABEL: Record<string, string> = {
   review_senza_autista: "senza autista: da rivedere",
   manual_senza_autista: "senza autista (TUTTI/manuale)",
   gruppo_diviso: "gruppo diviso su più mezzi (proposta)",
+  vroom: "proposto da VROOM",
 };
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part / total) * 100)}%` : "—");
 
@@ -50,6 +51,8 @@ export default function ConfrontoMarioPage() {
   const [view, setView] = useState<"autisti" | "servizi">("autisti");
   const [onlyDiff, setOnlyDiff] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [engine, setEngine] = useState<"attuale" | "vroom">("attuale");
+  const [vroomInfo, setVroomInfo] = useState<{ matrix_source: string; duration_ms: number; vehicles_count: number } | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const auth = useCallback(async () => ({ Authorization: `Bearer ${await getToken()}` }), []);
@@ -112,7 +115,7 @@ export default function ConfrontoMarioPage() {
     setBusy(true);
     const res = await fetch("/api/ops/confronto-mario", {
       method: "POST", headers: { "Content-Type": "application/json", ...(await auth()) },
-      body: JSON.stringify({ date, rows: applyDriverAliases(rows, aliases) }),
+      body: JSON.stringify({ date, rows: applyDriverAliases(rows, aliases), engine }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
@@ -123,6 +126,7 @@ export default function ConfrontoMarioPage() {
     setPlanStatus(json.plan_status ?? {});
     setPlanReasons(json.plan_reasons ?? []);
     setExtraPlan(json.extra_plan ?? []);
+    setVroomInfo(json.vroom ?? null);
     setMessage(null);
   }
 
@@ -187,8 +191,20 @@ export default function ConfrontoMarioPage() {
         <p className="mt-2 text-xs text-slate-500">Il piano usa la Disponibilità del giorno: se quel giorno un autista o un mezzo era diverso da quanto segnato, il confronto ne risente.</p>
       </SectionCard>
 
-      <div className="mb-4">
-        <button type="button" className={`${btn} bg-blue-600 text-white hover:bg-blue-700`} disabled={busy || rows.length === 0 || !plan} onClick={() => void compare()}>Confronta</button>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <label className="text-xs font-semibold text-slate-500">Motore
+          <select className="input-saas mt-1 block" value={engine} onChange={(e) => { setEngine(e.target.value as "attuale" | "vroom"); setResult(null); }}>
+            <option value="attuale">Attuale (piano salvato)</option>
+            <option value="vroom">VROOM (prova, calcolato al momento)</option>
+          </select>
+        </label>
+        <button type="button" className={`${btn} mt-4 bg-blue-600 text-white hover:bg-blue-700`} disabled={busy || rows.length === 0 || (engine === "attuale" && !plan)} onClick={() => void compare()}>
+          {busy && engine === "vroom" ? "VROOM sta calcolando…" : "Confronta"}
+        </button>
+        {engine === "vroom" ? <span className="mt-4 text-xs text-slate-500">VROOM non salva niente: il piano salvato e le assegnazioni non cambiano.</span> : null}
+        {result && vroomInfo && engine === "vroom" ? (
+          <span className="mt-4 text-xs text-slate-500">VROOM: {vroomInfo.vehicles_count} mezzi · tempi {vroomInfo.matrix_source === "osrm" ? "stradali reali" : "stimati"} · {(vroomInfo.duration_ms / 1000).toFixed(1)} s</span>
+        ) : null}
       </div>
 
       {result ? (
