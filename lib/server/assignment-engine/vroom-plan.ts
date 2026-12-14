@@ -13,8 +13,10 @@ import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { loadCollectiveReservations } from "@/lib/server/collective-convocations";
 import { timeMinutes } from "@/lib/piano-collective-convocations";
 import {
+  buildCostMatrix,
   buildVroomProblem,
   estimateMatrix,
+  islandSide,
   hhmmToMinutes,
   mapVroomSolution,
   relaxSoftSkills,
@@ -122,11 +124,11 @@ export async function buildVroomPlan(
 
   const placeIds = [...new Set(services.flatMap((s) => [s.origin_place_id, s.destination_place_id]).filter((id): id is string => typeof id === "string"))];
   const placesResult = placeIds.length
-    ? await admin.from("places").select("id, lat, lng").eq("tenant_id", tenantId).in("id", placeIds)
-    : { data: [] as Array<{ id: string; lat: number | null; lng: number | null }>, error: null };
+    ? await admin.from("places").select("id, lat, lng, city").eq("tenant_id", tenantId).in("id", placeIds)
+    : { data: [] as Array<{ id: string; lat: number | null; lng: number | null; city: string | null }>, error: null };
   if (placesResult.error) throw new Error(`places: ${placesResult.error.message}`);
-  const places = new Map((placesResult.data ?? []).map((place) => [place.id as string, place as { lat: number | null; lng: number | null }]));
-  const hotelById = new Map(hotels.map((hotel) => [hotel.id, hotel as unknown as { lat: number | null; lng: number | null }]));
+  const places = new Map((placesResult.data ?? []).map((place) => [place.id as string, place as { lat: number | null; lng: number | null; city: string | null }]));
+  const hotelById = new Map(hotels.map((hotel) => [hotel.id, hotel as unknown as { lat: number | null; lng: number | null; city: string | null; zone: string | null }]));
   const serviceById = new Map(services.map((service) => [service.id, service]));
 
   // Vincoli: i servizi delle convocazioni TUTTI non si pianificano (li fanno tutti insieme)
@@ -142,7 +144,9 @@ export async function buildVroomPlan(
   const vroomServices: VroomServiceInput[] = preview.services.filter((row) => !collectiveIds.has(row.service_id)).map((row) => {
     const service = serviceById.get(row.service_id);
     const departure = row.macro_category === "PARTENZA";
-    const hotel = point(hotelById.get(service?.hotel_id ?? ""));
+    const hotelRow = hotelById.get(service?.hotel_id ?? "");
+    const hotel = point(hotelRow);
+    const hotelPlace = places.get((departure ? service?.origin_place_id : service?.destination_place_id) ?? "");
     const origin = point(places.get(service?.origin_place_id ?? "")) ?? (departure ? hotel : null);
     const destination = point(places.get(service?.destination_place_id ?? "")) ?? (departure ? null : hotel);
     return {
@@ -155,6 +159,7 @@ export async function buildVroomPlan(
       destination,
       locked_driver_id: lockedDriverByService.get(row.service_id) ?? null,
       continent_leg: Boolean(row.continent_leg),
+      side: islandSide(hotelRow?.zone) ?? islandSide(hotelRow?.city) ?? islandSide(hotelPlace?.city),
     };
   });
 
@@ -189,9 +194,11 @@ export async function buildVroomPlan(
   }
   if (!vroomVehicles.length) throw new Error("Nessun autista con mezzo nella Disponibilità del giorno.");
 
-  const { problem, locations, meta, skipped, blocked } = buildVroomProblem({ services: vroomServices, vehicles: vroomVehicles, blackouts });
+  const { problem, locations, locationSides, meta, skipped, blocked } = buildVroomProblem({ services: vroomServices, vehicles: vroomVehicles, blackouts });
   const osrm = await osrmMatrix(locations);
   problem.matrix = osrm ?? estimateMatrix(locations);
+  // Regola 2 di Mario: un giro resta su un lato dell'isola (penalità, non divieto).
+  problem.costs = buildCostMatrix(problem.matrix, locationSides);
 
   let solution = await args.solve(problem);
   const relaxed = relaxSoftSkills(problem, meta, solution);
