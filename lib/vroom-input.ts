@@ -26,6 +26,8 @@ export type VroomServiceInput = {
   locked_driver_id?: string | null;
   /** Coincidenza col continente (regola 4 di Mario): prima all'autista "coincidenze". */
   continent_leg?: boolean;
+  /** Autista che chi assegna sceglie di solito per questo tipo di servizio (abitudini apprese). */
+  preferred_driver_id?: string | null;
 };
 
 /** Fascia in cui nessun mezzo è libero (convocazione TUTTI), in minuti dalla mezzanotte. */
@@ -91,6 +93,23 @@ export const VROOM_SPLIT_MAX = 25;
 export const VROOM_SLACK = 1.5;
 /** Abilità dei mezzi dell'autista "coincidenze" (fuori dal campo degli id autista). */
 export const VROOM_CONTINENT_SKILL = 100000;
+
+/** Soglia: un'abitudine conta solo se netta (punteggio appreso ≤ -25 su un massimo di 50). */
+export const VROOM_LEARNED_MIN_ADJUSTMENT = -25;
+
+/**
+ * Dall'elenco "autista → punteggio appreso" di un tipo di servizio (più basso =
+ * scelto più spesso), l'autista abituale: solo se l'abitudine è netta.
+ */
+export function preferredDriverFromPatterns(
+  driverScores: Map<string, number> | undefined,
+  threshold = VROOM_LEARNED_MIN_ADJUSTMENT,
+): string | null {
+  if (!driverScores) return null;
+  let best: [string, number] | null = null;
+  for (const entry of driverScores) if (!best || entry[1] < best[1]) best = entry;
+  return best && best[1] <= threshold ? best[0] : null;
+}
 
 export function hhmmToMinutes(value: string | null | undefined): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(value ?? "");
@@ -175,11 +194,18 @@ export function buildVroomProblem(args: {
       meta.shipments.set(nextShipment, { service_id: service.service_id, pax: amount });
       const continentFirst = lockedSkill === undefined && service.continent_leg && continentDriverOnDuty;
       if (continentFirst) meta.softSkill.set(nextShipment, VROOM_CONTINENT_SKILL);
+      // Abitudine appresa: prima ai mezzi dell'autista abituale, se è in turno (riserva tolta se non può).
+      const learnedSkill = lockedSkill === undefined && !continentFirst && service.preferred_driver_id
+        ? skillByDriver.get(service.preferred_driver_id)
+        : undefined;
+      if (learnedSkill !== undefined) meta.softSkill.set(nextShipment, learnedSkill);
       shipments.push({
         id: nextShipment,
         amount,
         priority: 50,
-        ...(lockedSkill !== undefined ? { skills: [lockedSkill] } : continentFirst ? { skills: [VROOM_CONTINENT_SKILL] } : {}),
+        ...(lockedSkill !== undefined ? { skills: [lockedSkill] }
+          : continentFirst ? { skills: [VROOM_CONTINENT_SKILL] }
+          : learnedSkill !== undefined ? { skills: [learnedSkill] } : {}),
         pickup: { loc: o, tw: pickupTw, setup: 150, service: 30 },
         delivery: { loc: d, tw: deliveryTw, setup: 90, service: 30 },
       });

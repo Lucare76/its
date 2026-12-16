@@ -3,6 +3,7 @@ import {
   VROOM_CONTINENT_SKILL,
   buildVroomProblem,
   relaxSoftSkills,
+  preferredDriverFromPatterns,
   estimateTravelSeconds,
   mapVroomSolution,
   vroomAccessKey,
@@ -165,6 +166,41 @@ describe("regola 4: coincidenze col continente", () => {
       vehicles,
     });
     expect(problem.shipments[0].skills).toEqual([1]);
+  });
+});
+
+describe("abitudini apprese", () => {
+  const vehicles = [vehicle({}), vehicle({ driver_id: "d2", vehicle_id: "v2" })];
+
+  it("autista abituale solo se l'abitudine è netta", () => {
+    expect(preferredDriverFromPatterns(undefined)).toBeNull();
+    expect(preferredDriverFromPatterns(new Map([["d1", -10], ["d2", -20]]))).toBeNull();
+    expect(preferredDriverFromPatterns(new Map([["d1", -10], ["d2", -40]]))).toBe("d2");
+  });
+
+  it("riserva di preferenza ai mezzi dell'autista abituale", () => {
+    const { problem, meta } = buildVroomProblem({ services: [service({ preferred_driver_id: "d2" })], vehicles });
+    expect(problem.shipments[0].skills).toEqual([2]);
+    expect(meta.softSkill.get(1)).toBe(2);
+  });
+
+  it("autista abituale non in turno: nessuna riserva", () => {
+    const { problem, meta } = buildVroomProblem({ services: [service({ preferred_driver_id: "assente" })], vehicles });
+    expect(problem.shipments[0].skills).toBeUndefined();
+    expect(meta.softSkill.size).toBe(0);
+  });
+
+  it("le coincidenze di ZABATTA e i bloccati vengono prima dell'abitudine", () => {
+    const withZab = [...vehicles, vehicle({ driver_id: "zab", vehicle_id: "vz", continent_priority: true })];
+    const { problem } = buildVroomProblem({
+      services: [
+        service({ service_id: "cont", continent_leg: true, preferred_driver_id: "d2" }),
+        service({ service_id: "lock", locked_driver_id: "d1", preferred_driver_id: "d2" }),
+      ],
+      vehicles: withZab,
+    });
+    expect(problem.shipments[0].skills).toEqual([VROOM_CONTINENT_SKILL]);
+    expect(problem.shipments[1].skills).toEqual([1]);
   });
 });
 
