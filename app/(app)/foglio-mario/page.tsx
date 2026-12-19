@@ -278,12 +278,13 @@ export default function FoglioMarioPage() {
             <span className="text-sm font-semibold">{filterLabel} · {visible.length} servizi · {visible.reduce((sum, row) => sum + row.pax, 0)} pax</span>
           </div>
           <table className="w-full border-collapse text-[11px]">
-            <thead><tr>{["Autista", "Inizio", "Flight", "Pax", "Cliente", "Da", "A", "Mezzo", "Nominativo – note"].map((h) => <th key={h} className="border border-slate-700 p-1 text-left">{h}</th>)}</tr></thead>
+            <thead><tr>{["Autista", "Inizio", "Tipo", "Flight", "Pax", "Cliente", "Da", "A", "Mezzo", "Nominativo – note"].map((h) => <th key={h} className="border border-slate-700 p-1 text-left">{h}</th>)}</tr></thead>
             <tbody>
               {visible.map((row) => (
                 <tr key={row.service_id}>
                   <td className="border border-slate-700 p-1 font-bold">{row.driver_name ?? ""}</td>
                   <td className="border border-slate-700 p-1 font-mono">{row.time ?? ""}</td>
+                  <td className="border border-slate-700 p-1 font-bold">{row.kind === "ARRIVO" ? "ARR" : row.kind === "PARTENZA" ? "PAR" : ""}</td>
                   <td className="border border-slate-700 p-1">{row.connection}</td>
                   <td className="border border-slate-700 p-1 text-right">{row.pax}</td>
                   <td className="border border-slate-700 p-1">{row.client}</td>

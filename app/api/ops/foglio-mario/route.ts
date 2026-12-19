@@ -87,7 +87,7 @@ export async function GET(request: NextRequest) {
       time: row.operational_time,
       kind,
       pax: row.pax ?? 0,
-      client: (service?.agency_id ? agencyName.get(service.agency_id) : null) ?? service?.billing_party_name ?? original.get("cliente") ?? "",
+      client: (service?.agency_id ? agencyName.get(service.agency_id) : null) ?? original.get("cliente") ?? service?.billing_party_name ?? "",
       customer,
       from: original.get("da") ?? row.pickup_label ?? "",
       to: original.get("a") ?? row.destination_label ?? "",

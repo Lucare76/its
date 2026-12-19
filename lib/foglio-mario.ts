@@ -65,7 +65,9 @@ export function readableNotes(notes: string | null | undefined, customer: string
   const skip = /^(\[|riga originale|imbarco|pickup|mezzo|da|a|flight|cliente|pax originali|serv\.|origine|destinazione|porto da confermare)/i;
   const name = customer.trim().toLowerCase();
   const text = String(notes ?? "").split("|").map((part) => part.trim())
-    .filter((part) => part && !skip.test(part) && part.toLowerCase() !== name)
+    // Il nome è già nella colonna: se la nota lo ripete in testa, lo si toglie.
+    .map((part) => (name && part.toLowerCase().startsWith(name) ? part.slice(name.length).replace(/^[\s·,:-]+/, "") : part))
+    .filter((part) => part && !skip.test(part))
     .join(" · ");
   return text.length > 120 ? `${text.slice(0, 117)}…` : text;
 }

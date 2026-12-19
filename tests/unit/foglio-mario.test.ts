@@ -115,5 +115,6 @@ describe("colonne originali di Mario dalle note d'importazione", () => {
   it("le note leggibili tolgono le parti tecniche e il nome già mostrato", () => {
     expect(readableNotes(notes, "GRUPPO TRAVEL SIA nastrino celeste")).toBe("");
     expect(readableNotes("ROSSI x2 | sedia a rotelle", "ROSSI x2")).toBe("sedia a rotelle");
+    expect(readableNotes("GARBIN CLARA 3475140981 TRF TRAGHETTO", "GARBIN CLARA")).toBe("3475140981 TRF TRAGHETTO");
   });
 });

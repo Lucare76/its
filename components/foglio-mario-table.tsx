@@ -27,7 +27,7 @@ export function FoglioMarioTable({
   return (
     <>
       <p className="text-xs text-slate-500">
-        Bordo <span className="font-semibold text-blue-700">blu</span> = arrivo, <span className="font-semibold text-amber-700">arancio</span> = partenza.
+        <span className="rounded bg-blue-600 px-1 font-bold text-white">ARR</span> = arrivo, <span className="rounded bg-amber-500 px-1 font-bold text-white">PAR</span> = partenza.
         Righe gialle = senza autista, rosse = mezzo troppo pieno. Nel menu autista basta scrivere le prime lettere.
       </p>
 
@@ -37,6 +37,7 @@ export function FoglioMarioTable({
             <col className="w-8" />
             <col className="w-40" />
             <col className="w-14" />
+            <col className="w-11" />
             <col className="w-32" />
             <col className="w-11" />
             <col className="w-32" />
@@ -51,6 +52,7 @@ export function FoglioMarioTable({
                 onChange={onToggleAll} /></th>
               <th className="px-1 py-1.5">Autista</th>
               <th className="px-1 py-1.5">Inizio</th>
+              <th className="px-1 py-1.5">Tipo</th>
               <th className="px-1 py-1.5">Flight</th>
               <th className="px-1 py-1.5 text-right">Pax</th>
               <th className="px-2 py-1.5">Cliente</th>
@@ -77,8 +79,13 @@ export function FoglioMarioTable({
                       {driverOptions}
                     </select>
                   </td>
-                  <td className={`border-l-4 px-1 py-0.5 font-mono font-semibold ${row.kind === "ARRIVO" ? "border-blue-500" : row.kind === "PARTENZA" ? "border-amber-500" : "border-slate-300"}`}
-                    title={row.kind === "ARRIVO" ? "Arrivo" : row.kind === "PARTENZA" ? "Partenza" : "Altro servizio"}>{row.time ?? "—"}</td>
+                  <td className="px-1 py-0.5 font-mono font-semibold">{row.time ?? "—"}</td>
+                  <td className="px-1 py-0.5">
+                    <span className={`inline-block w-9 rounded text-center text-[11px] font-bold text-white ${row.kind === "ARRIVO" ? "bg-blue-600" : row.kind === "PARTENZA" ? "bg-amber-500" : "bg-slate-400"}`}
+                      title={row.kind === "ARRIVO" ? "Arrivo" : row.kind === "PARTENZA" ? "Partenza" : "Altro servizio"}>
+                      {row.kind === "ARRIVO" ? "ARR" : row.kind === "PARTENZA" ? "PAR" : "ALT"}
+                    </span>
+                  </td>
                   <td className="truncate px-1 py-0.5" title={row.connection}>{row.connection}</td>
                   <td className="px-1 py-0.5 text-right font-semibold">{row.pax}</td>
                   <td className="truncate px-2 py-0.5" title={row.client}>{row.client}</td>
@@ -90,7 +97,7 @@ export function FoglioMarioTable({
               );
             })}
             {!visible.length ? (
-              <tr><td colSpan={10} className="p-6 text-center text-slate-500">{loading ? "Carico…" : "Nessun servizio con questi filtri."}</td></tr>
+              <tr><td colSpan={11} className="p-6 text-center text-slate-500">{loading ? "Carico…" : "Nessun servizio con questi filtri."}</td></tr>
             ) : null}
           </tbody>
         </table>
