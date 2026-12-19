@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { DateInput, PageHeader } from "@/components/ui";
+import { FoglioMarioTable, FOGLIO_NO_DRIVER } from "@/components/foglio-mario-table";
 import { getToken } from "@/lib/supabase/client";
 import {
   overbookedGroups,
@@ -36,7 +37,7 @@ type FoglioGroup = {
   notes: string | null;
 };
 
-const NO_DRIVER = "__none__";
+const NO_DRIVER = FOGLIO_NO_DRIVER;
 const UNASSIGNED = "__unassigned__";
 
 function todayIso() {
@@ -252,75 +253,18 @@ export default function FoglioMarioPage() {
         <div className={`rounded-lg px-3 py-2 text-sm ${message.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{message.text}</div>
       ) : null}
 
-      <p className="text-xs text-slate-500">
-        Bordo <span className="font-semibold text-blue-700">blu</span> = arrivo, <span className="font-semibold text-amber-700">arancio</span> = partenza.
-        Righe gialle = senza autista, rosse = mezzo troppo pieno. Nel menu autista basta scrivere le prime lettere.
-      </p>
-
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[1100px] table-fixed border-collapse text-[13px] leading-tight">
-          <colgroup>
-            <col className="w-8" />
-            <col className="w-40" />
-            <col className="w-14" />
-            <col className="w-32" />
-            <col className="w-11" />
-            <col className="w-32" />
-            <col className="w-40" />
-            <col className="w-40" />
-            <col className="w-28" />
-            <col />
-          </colgroup>
-          <thead className="sticky top-0 z-[1] bg-slate-100 text-left text-[11px] uppercase text-slate-600">
-            <tr>
-              <th className="px-2 py-1.5"><input type="checkbox" aria-label="Seleziona tutte le righe visibili" checked={allVisibleSelected}
-                onChange={() => setSelected(allVisibleSelected ? new Set() : new Set(visible.map((row) => row.service_id)))} /></th>
-              <th className="px-1 py-1.5">Autista</th>
-              <th className="px-1 py-1.5">Inizio</th>
-              <th className="px-1 py-1.5">Flight</th>
-              <th className="px-1 py-1.5 text-right">Pax</th>
-              <th className="px-2 py-1.5">Cliente</th>
-              <th className="px-1 py-1.5">Da</th>
-              <th className="px-1 py-1.5">A</th>
-              <th className="px-1 py-1.5">Mezzo</th>
-              <th className="px-1 py-1.5">Nominativo – note</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((row) => {
-              const over = row.group_id ? overbooked.has(row.group_id) : false;
-              const busy = saving.has(row.service_id);
-              const nominativo = [row.customer, row.notes].filter(Boolean).join(" · ");
-              return (
-                <tr key={row.service_id} className={`border-t border-slate-100 ${over ? "bg-red-50" : !row.driver_id ? "bg-amber-50/70" : "hover:bg-slate-50"} ${busy ? "opacity-50" : ""}`}>
-                  <td className="px-2 py-0.5"><input type="checkbox" aria-label={`Seleziona ${row.customer}`} checked={selected.has(row.service_id)}
-                    onChange={() => setSelected((prev) => { const next = new Set(prev); if (next.has(row.service_id)) next.delete(row.service_id); else next.add(row.service_id); return next; })} /></td>
-                  <td className="px-1 py-0.5">
-                    <select className="block w-full truncate rounded border border-slate-300 bg-white px-1 py-0.5 text-[13px] font-semibold" value={row.driver_id ?? NO_DRIVER}
-                      disabled={busy || !data?.confirmed} onChange={(e) => void onRowDriver(row.service_id, e.target.value)}
-                      title="Scrivi le prime lettere del nome per sceglierlo">
-                      <option value={NO_DRIVER}>—</option>
-                      {driverOptions}
-                    </select>
-                  </td>
-                  <td className={`border-l-4 px-1 py-0.5 font-mono font-semibold ${row.kind === "ARRIVO" ? "border-blue-500" : row.kind === "PARTENZA" ? "border-amber-500" : "border-slate-300"}`}
-                    title={row.kind === "ARRIVO" ? "Arrivo" : row.kind === "PARTENZA" ? "Partenza" : "Altro servizio"}>{row.time ?? "—"}</td>
-                  <td className="truncate px-1 py-0.5" title={row.connection}>{row.connection}</td>
-                  <td className="px-1 py-0.5 text-right font-semibold">{row.pax}</td>
-                  <td className="truncate px-2 py-0.5" title={row.client}>{row.client}</td>
-                  <td className="truncate px-1 py-0.5" title={row.from}>{row.from}</td>
-                  <td className="truncate px-1 py-0.5" title={row.to}>{row.to}</td>
-                  <td className={`truncate px-1 py-0.5 ${over ? "font-bold text-red-700" : ""}`} title={over ? "Mezzo troppo pieno" : row.vehicle_label ?? ""}>{row.vehicle_label ?? ""}{over ? " !" : ""}</td>
-                  <td className="truncate px-1 py-0.5" title={nominativo}>{nominativo}</td>
-                </tr>
-              );
-            })}
-            {!visible.length ? (
-              <tr><td colSpan={10} className="p-6 text-center text-slate-500">{loading ? "Carico…" : "Nessun servizio con questi filtri."}</td></tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+      <FoglioMarioTable
+        visible={visible}
+        drivers={data?.drivers ?? []}
+        selected={selected}
+        saving={saving}
+        confirmed={Boolean(data?.confirmed)}
+        overbooked={overbooked}
+        loading={loading}
+        onToggle={(id) => setSelected((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; })}
+        onToggleAll={() => setSelected(allVisibleSelected ? new Set() : new Set(visible.map((row) => row.service_id)))}
+        onDriver={(id, value) => void onRowDriver(id, value)}
+      />
 
       {printing && typeof document !== "undefined" ? createPortal(
         <div id="foglio-mario-print" className="bg-white p-2 text-black">
