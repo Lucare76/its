@@ -17,10 +17,13 @@ export type FoglioRow = {
   time: string | null;
   kind: FoglioKind;
   pax: number;
+  /** Colonna "cliente" di Mario: agenzia / tour operator. */
+  client: string;
+  /** Colonna "nominativo - note" di Mario: nome del passeggero o del gruppo, più le note utili. */
   customer: string;
   from: string;
   to: string;
-  /** Nave/volo/treno e orario, come la colonna "imbarco/flight" di Mario. */
+  /** Nave/volo/treno e orario, come la colonna "flight" di Mario. */
   connection: string;
   notes: string;
   group_id: string | null;
@@ -46,6 +49,26 @@ export type FoglioDriver = {
 };
 
 export const FOGLIO_WAVE_MINUTES = 20;
+
+/** Le note d'importazione sono "Chiave: valore | …": ne legge le parti. */
+export function parseImportNotes(notes: string | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of String(notes ?? "").split("|")) {
+    const match = /^\s*([A-Za-zÀ-ú. ]{1,24}):\s*(.+?)\s*$/.exec(part);
+    if (match) out.set(match[1].trim().toLowerCase(), match[2]);
+  }
+  return out;
+}
+
+/** Note leggibili: tolte le parti tecniche dell'importazione e il nome già mostrato. */
+export function readableNotes(notes: string | null | undefined, customer: string): string {
+  const skip = /^(\[|riga originale|imbarco|pickup|mezzo|da|a|flight|cliente|pax originali|serv\.|origine|destinazione|porto da confermare)/i;
+  const name = customer.trim().toLowerCase();
+  const text = String(notes ?? "").split("|").map((part) => part.trim())
+    .filter((part) => part && !skip.test(part) && part.toLowerCase() !== name)
+    .join(" · ");
+  return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+}
 
 export function hhmm(value: string | null | undefined): number | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(value ?? "");

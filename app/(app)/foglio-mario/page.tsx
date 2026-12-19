@@ -166,7 +166,7 @@ export default function FoglioMarioPage() {
     return (data?.rows ?? []).filter((row) => {
       if (driverFilter === UNASSIGNED ? row.driver_id : driverFilter && row.driver_id !== driverFilter) return false;
       if (kindFilter && row.kind !== kindFilter) return false;
-      if (needle && ![row.customer, row.from, row.to, row.connection].some((v) => v.toLowerCase().includes(needle))) return false;
+      if (needle && ![row.customer, row.client, row.from, row.to, row.connection].some((v) => v.toLowerCase().includes(needle))) return false;
       return true;
     });
   }, [data, driverFilter, kindFilter, search]);
@@ -252,54 +252,71 @@ export default function FoglioMarioPage() {
         <div className={`rounded-lg px-3 py-2 text-sm ${message.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{message.text}</div>
       ) : null}
 
+      <p className="text-xs text-slate-500">
+        Bordo <span className="font-semibold text-blue-700">blu</span> = arrivo, <span className="font-semibold text-amber-700">arancio</span> = partenza.
+        Righe gialle = senza autista, rosse = mezzo troppo pieno. Nel menu autista basta scrivere le prime lettere.
+      </p>
+
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full border-collapse text-sm">
-          <thead className="sticky top-0 bg-slate-100 text-left text-xs uppercase text-slate-600">
+        <table className="w-full min-w-[1100px] table-fixed border-collapse text-[13px] leading-tight">
+          <colgroup>
+            <col className="w-8" />
+            <col className="w-40" />
+            <col className="w-14" />
+            <col className="w-32" />
+            <col className="w-11" />
+            <col className="w-32" />
+            <col className="w-40" />
+            <col className="w-40" />
+            <col className="w-28" />
+            <col />
+          </colgroup>
+          <thead className="sticky top-0 z-[1] bg-slate-100 text-left text-[11px] uppercase text-slate-600">
             <tr>
-              <th className="p-2"><input type="checkbox" aria-label="Seleziona tutte le righe visibili" checked={allVisibleSelected}
+              <th className="px-2 py-1.5"><input type="checkbox" aria-label="Seleziona tutte le righe visibili" checked={allVisibleSelected}
                 onChange={() => setSelected(allVisibleSelected ? new Set() : new Set(visible.map((row) => row.service_id)))} /></th>
-              <th className="p-2">Autista</th>
-              <th className="p-2">Inizio</th>
-              <th className="p-2">Tipo</th>
-              <th className="p-2 text-right">Pax</th>
-              <th className="p-2">Cliente</th>
-              <th className="p-2">Da</th>
-              <th className="p-2">A</th>
-              <th className="p-2">Nave / volo</th>
-              <th className="p-2">Mezzo</th>
-              <th className="p-2">Note</th>
+              <th className="px-1 py-1.5">Autista</th>
+              <th className="px-1 py-1.5">Inizio</th>
+              <th className="px-1 py-1.5">Flight</th>
+              <th className="px-1 py-1.5 text-right">Pax</th>
+              <th className="px-2 py-1.5">Cliente</th>
+              <th className="px-1 py-1.5">Da</th>
+              <th className="px-1 py-1.5">A</th>
+              <th className="px-1 py-1.5">Mezzo</th>
+              <th className="px-1 py-1.5">Nominativo – note</th>
             </tr>
           </thead>
           <tbody>
             {visible.map((row) => {
               const over = row.group_id ? overbooked.has(row.group_id) : false;
               const busy = saving.has(row.service_id);
+              const nominativo = [row.customer, row.notes].filter(Boolean).join(" · ");
               return (
-                <tr key={row.service_id} className={`border-t border-slate-100 ${over ? "bg-red-50" : !row.driver_id ? "bg-amber-50/60" : ""} ${busy ? "opacity-50" : ""}`}>
-                  <td className="p-2"><input type="checkbox" aria-label={`Seleziona ${row.customer}`} checked={selected.has(row.service_id)}
+                <tr key={row.service_id} className={`border-t border-slate-100 ${over ? "bg-red-50" : !row.driver_id ? "bg-amber-50/70" : "hover:bg-slate-50"} ${busy ? "opacity-50" : ""}`}>
+                  <td className="px-2 py-0.5"><input type="checkbox" aria-label={`Seleziona ${row.customer}`} checked={selected.has(row.service_id)}
                     onChange={() => setSelected((prev) => { const next = new Set(prev); if (next.has(row.service_id)) next.delete(row.service_id); else next.add(row.service_id); return next; })} /></td>
-                  <td className="p-1">
-                    <select className="w-40 rounded border border-slate-300 bg-white px-1 py-1 text-sm font-semibold" value={row.driver_id ?? NO_DRIVER}
+                  <td className="px-1 py-0.5">
+                    <select className="block w-full truncate rounded border border-slate-300 bg-white px-1 py-0.5 text-[13px] font-semibold" value={row.driver_id ?? NO_DRIVER}
                       disabled={busy || !data?.confirmed} onChange={(e) => void onRowDriver(row.service_id, e.target.value)}
                       title="Scrivi le prime lettere del nome per sceglierlo">
                       <option value={NO_DRIVER}>—</option>
                       {driverOptions}
                     </select>
                   </td>
-                  <td className="p-2 font-mono font-semibold">{row.time ?? "—"}</td>
-                  <td className="p-2"><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${row.kind === "ARRIVO" ? "bg-blue-50 text-blue-700" : row.kind === "PARTENZA" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{row.kind}</span></td>
-                  <td className="p-2 text-right font-semibold">{row.pax}</td>
-                  <td className="p-2">{row.customer}</td>
-                  <td className="p-2">{row.from}</td>
-                  <td className="p-2">{row.to}</td>
-                  <td className="p-2 whitespace-nowrap">{row.connection}</td>
-                  <td className={`p-2 whitespace-nowrap ${over ? "font-bold text-red-700" : ""}`}>{row.vehicle_label ?? ""}{over ? " · TROPPO PIENO" : ""}</td>
-                  <td className="p-2 text-xs text-slate-500">{row.notes}</td>
+                  <td className={`border-l-4 px-1 py-0.5 font-mono font-semibold ${row.kind === "ARRIVO" ? "border-blue-500" : row.kind === "PARTENZA" ? "border-amber-500" : "border-slate-300"}`}
+                    title={row.kind === "ARRIVO" ? "Arrivo" : row.kind === "PARTENZA" ? "Partenza" : "Altro servizio"}>{row.time ?? "—"}</td>
+                  <td className="truncate px-1 py-0.5" title={row.connection}>{row.connection}</td>
+                  <td className="px-1 py-0.5 text-right font-semibold">{row.pax}</td>
+                  <td className="truncate px-2 py-0.5" title={row.client}>{row.client}</td>
+                  <td className="truncate px-1 py-0.5" title={row.from}>{row.from}</td>
+                  <td className="truncate px-1 py-0.5" title={row.to}>{row.to}</td>
+                  <td className={`truncate px-1 py-0.5 ${over ? "font-bold text-red-700" : ""}`} title={over ? "Mezzo troppo pieno" : row.vehicle_label ?? ""}>{row.vehicle_label ?? ""}{over ? " !" : ""}</td>
+                  <td className="truncate px-1 py-0.5" title={nominativo}>{nominativo}</td>
                 </tr>
               );
             })}
             {!visible.length ? (
-              <tr><td colSpan={11} className="p-6 text-center text-slate-500">{loading ? "Carico…" : "Nessun servizio con questi filtri."}</td></tr>
+              <tr><td colSpan={10} className="p-6 text-center text-slate-500">{loading ? "Carico…" : "Nessun servizio con questi filtri."}</td></tr>
             ) : null}
           </tbody>
         </table>
@@ -317,20 +334,19 @@ export default function FoglioMarioPage() {
             <span className="text-sm font-semibold">{filterLabel} · {visible.length} servizi · {visible.reduce((sum, row) => sum + row.pax, 0)} pax</span>
           </div>
           <table className="w-full border-collapse text-[11px]">
-            <thead><tr>{["Autista", "Inizio", "Tipo", "Pax", "Cliente", "Da", "A", "Nave / volo", "Mezzo", "Note"].map((h) => <th key={h} className="border border-slate-700 p-1 text-left">{h}</th>)}</tr></thead>
+            <thead><tr>{["Autista", "Inizio", "Flight", "Pax", "Cliente", "Da", "A", "Mezzo", "Nominativo – note"].map((h) => <th key={h} className="border border-slate-700 p-1 text-left">{h}</th>)}</tr></thead>
             <tbody>
               {visible.map((row) => (
                 <tr key={row.service_id}>
                   <td className="border border-slate-700 p-1 font-bold">{row.driver_name ?? ""}</td>
                   <td className="border border-slate-700 p-1 font-mono">{row.time ?? ""}</td>
-                  <td className="border border-slate-700 p-1">{row.kind === "ALTRO" ? "" : row.kind.toLowerCase()}</td>
+                  <td className="border border-slate-700 p-1">{row.connection}</td>
                   <td className="border border-slate-700 p-1 text-right">{row.pax}</td>
-                  <td className="border border-slate-700 p-1">{row.customer}</td>
+                  <td className="border border-slate-700 p-1">{row.client}</td>
                   <td className="border border-slate-700 p-1">{row.from}</td>
                   <td className="border border-slate-700 p-1">{row.to}</td>
-                  <td className="border border-slate-700 p-1">{row.connection}</td>
                   <td className="border border-slate-700 p-1">{row.vehicle_label ?? ""}</td>
-                  <td className="border border-slate-700 p-1">{row.notes}</td>
+                  <td className="border border-slate-700 p-1">{[row.customer, row.notes].filter(Boolean).join(" · ")}</td>
                 </tr>
               ))}
             </tbody>

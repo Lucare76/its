@@ -13,19 +13,10 @@ import { authorizePricingRequest } from "@/lib/server/pricing-auth";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { buildAutoAssignPreview, type AutoAssignPreviewHotel, type AutoAssignPreviewService } from "@/lib/piano-assignable-preview";
 import type { FerryScheduleRow } from "@/lib/ferry-schedule-port";
-import { hhmm, sortFoglioRows, type FoglioDriver, type FoglioKind, type FoglioRow } from "@/lib/foglio-mario";
+import { hhmm, parseImportNotes, readableNotes, sortFoglioRows, type FoglioDriver, type FoglioKind, type FoglioRow } from "@/lib/foglio-mario";
 
 export const runtime = "nodejs";
 const ROLES = ["admin", "operator", "supervisor"];
-
-function shortNotes(notes: unknown): string {
-  const text = String(notes ?? "")
-    .split("|")
-    .map((part) => part.trim())
-    .filter((part) => part && !/^\[|^(Riga originale|Imbarco|Pickup|Mezzo|Da|A|Flight|Cliente|Pax originali|Serv\.|Origine|Destinazione)\b/i.test(part))
-    .join(" · ");
-  return text.length > 140 ? `${text.slice(0, 137)}…` : text;
-}
 
 export async function GET(request: NextRequest) {
   const auth = await authorizePricingRequest(request, ROLES);
@@ -39,7 +30,13 @@ export async function GET(request: NextRequest) {
   const servicesRes = await db.from("services").select("*")
     .eq("tenant_id", tenantId).eq("date", date).neq("status", "cancelled").neq("is_draft", true).limit(3000);
   if (servicesRes.error) return NextResponse.json({ error: servicesRes.error.message }, { status: 500 });
-  const services = (servicesRes.data ?? []) as Array<AutoAssignPreviewService & { notes?: string | null }>;
+  const services = (servicesRes.data ?? []) as Array<AutoAssignPreviewService & { notes?: string | null; agency_id?: string | null; billing_party_name?: string | null }>;
+
+  const agencyIds = [...new Set(services.map((service) => service.agency_id).filter((id): id is string => Boolean(id)))];
+  const agenciesRes = agencyIds.length
+    ? await db.from("agencies").select("id, name").eq("tenant_id", tenantId).in("id", agencyIds)
+    : { data: [] as Array<{ id: string; name: string }>, error: null };
+  const agencyName = new Map(((agenciesRes.data ?? []) as Array<{ id: string; name: string }>).map((agency) => [agency.id, agency.name]));
 
   const [hotelsRes, groupsRes, ferryRes, registry, availabilityRes, vehiclesRes, vehicleOffRes, confirmRes] = await Promise.all([
     db.from("hotels").select("id, name, city, zone, lat, lng").eq("tenant_id", tenantId),
@@ -81,17 +78,21 @@ export async function GET(request: NextRequest) {
     const driverId = groupDriverId(group);
     const kind: FoglioKind = row.macro_category === "ARRIVO" ? "ARRIVO" : row.macro_category === "PARTENZA" ? "PARTENZA" : "ALTRO";
     const ferryTime = row.ferry_departure_time ?? row.ferry_arrival_time;
-    const connection = [row.ferry_company ?? row.connection_label, ferryTime].filter(Boolean).join(" ");
+    const service = serviceById.get(row.service_id);
+    // Le pratiche importate dalla lista di Mario portano nelle note le sue colonne originali.
+    const original = parseImportNotes(service?.notes);
+    const customer = row.customer_name ?? "";
     return {
       service_id: row.service_id,
       time: row.operational_time,
       kind,
       pax: row.pax ?? 0,
-      customer: row.customer_name ?? "",
-      from: row.pickup_label ?? "",
-      to: row.destination_label ?? "",
-      connection,
-      notes: shortNotes(serviceById.get(row.service_id)?.notes),
+      client: (service?.agency_id ? agencyName.get(service.agency_id) : null) ?? service?.billing_party_name ?? original.get("cliente") ?? "",
+      customer,
+      from: original.get("da") ?? row.pickup_label ?? "",
+      to: original.get("a") ?? row.destination_label ?? "",
+      connection: original.get("flight") ?? [row.ferry_company ?? row.connection_label, ferryTime].filter(Boolean).join(" "),
+      notes: readableNotes(service?.notes, customer),
       group_id: groupId,
       driver_id: driverId,
       driver_name: driverId ? driverById.get(driverId)?.full_name ?? null : null,

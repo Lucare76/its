@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   findWaveGroup,
+  parseImportNotes,
+  readableNotes,
   overbookedGroups,
   planAssignment,
   sortFoglioRows,
@@ -11,7 +13,7 @@ import {
 } from "@/lib/foglio-mario";
 
 const row = (over: Partial<FoglioRow>): FoglioRow => ({
-  service_id: "s", time: "07:15", kind: "PARTENZA", pax: 2, customer: "ROSSI", from: "Hotel A", to: "Porto",
+  service_id: "s", time: "07:15", kind: "PARTENZA", pax: 2, client: "AGENZIA", customer: "ROSSI", from: "Hotel A", to: "Porto",
   connection: "MEDMAR 08:10", notes: "", group_id: null, driver_id: null, driver_name: null, vehicle_label: null, ...over,
 });
 
@@ -98,5 +100,20 @@ describe("riepilogo e avvisi", () => {
   });
   it("giro troppo pieno", () => {
     expect([...overbookedGroups(rows, new Map([["G1", 8], ["G2", 26]]))]).toEqual(["G1"]);
+  });
+});
+
+describe("colonne originali di Mario dalle note d'importazione", () => {
+  const notes = "Imbarco: 06:25 | Pickup: 05:00 | Mezzo: MEDMAR | Riga originale 4 | Da: cristallo | A: GUSSAGO | Flight: medmar 06:25 | Cliente: sosandra | Pax originali: 5 | Serv.: 08:00:00 | GRUPPO TRAVEL SIA nastrino celeste | Porto da confermare sul viaggio originale. | Origine: HOTEL CRISTALLO";
+  it("legge cliente, da, a e flight", () => {
+    const parsed = parseImportNotes(notes);
+    expect(parsed.get("cliente")).toBe("sosandra");
+    expect(parsed.get("da")).toBe("cristallo");
+    expect(parsed.get("a")).toBe("GUSSAGO");
+    expect(parsed.get("flight")).toBe("medmar 06:25");
+  });
+  it("le note leggibili tolgono le parti tecniche e il nome già mostrato", () => {
+    expect(readableNotes(notes, "GRUPPO TRAVEL SIA nastrino celeste")).toBe("");
+    expect(readableNotes("ROSSI x2 | sedia a rotelle", "ROSSI x2")).toBe("sedia a rotelle");
   });
 });
