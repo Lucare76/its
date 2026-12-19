@@ -11,12 +11,16 @@ import { buildAutoAssignPreview, type AutoAssignPreviewHotel, type AutoAssignPre
 import type { FerryScheduleRow } from "@/lib/ferry-schedule-port";
 import { listDriverRegistry } from "@/lib/server/driver-registry";
 import { loadCollectiveReservations } from "@/lib/server/collective-convocations";
+import { loadLearnedPatterns } from "@/lib/server/learned-patterns";
+import { buildPatternKey } from "@/lib/server/assignment-history";
+import { computeLearnedAdjustments } from "@/lib/learned-pattern-score";
 import { timeMinutes } from "@/lib/piano-collective-convocations";
 import {
   buildVroomProblem,
   estimateMatrix,
   hhmmToMinutes,
   mapVroomSolution,
+  preferredDriverFromPatterns,
   relaxSoftSkills,
   type LatLng,
   type VroomAssignment,
@@ -139,6 +143,10 @@ export async function buildVroomPlan(
   const collectiveBlocked = preview.services.filter((row) => collectiveIds.has(row.service_id))
     .map((row) => ({ service_id: row.service_id, reason: "VROOM: convocazione TUTTI (non pianificato)" }));
 
+  // Abitudini apprese dalle scelte di chi assegna (stesso storico del vecchio Auto assegna).
+  // Se lo storico è vuoto o sotto soglia non cambia niente.
+  const learned = computeLearnedAdjustments(await loadLearnedPatterns(admin, tenantId).catch(() => []));
+
   const vroomServices: VroomServiceInput[] = preview.services.filter((row) => !collectiveIds.has(row.service_id)).map((row) => {
     const service = serviceById.get(row.service_id);
     const departure = row.macro_category === "PARTENZA";
@@ -155,6 +163,12 @@ export async function buildVroomPlan(
       destination,
       locked_driver_id: lockedDriverByService.get(row.service_id) ?? null,
       continent_leg: Boolean(row.continent_leg),
+      preferred_driver_id: learned.size ? preferredDriverFromPatterns(learned.get(buildPatternKey({
+        direction: service?.direction ?? null,
+        isNavetta: ["navetta", "shuttle_hotel", "bus_city_hotel"].includes(String((service as { booking_service_kind?: string | null } | undefined)?.booking_service_kind ?? "")),
+        zone: (hotelById.get(service?.hotel_id ?? "") as { zone?: string | null } | undefined)?.zone ?? (service as { meeting_point?: string | null } | undefined)?.meeting_point ?? null,
+        time: row.operational_time,
+      }))) : null,
     };
   });
 
