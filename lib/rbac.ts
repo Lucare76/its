@@ -20,6 +20,7 @@ export const routeRoleMap: Array<{ prefix: string; roles: UserRole[] }> = [
   { prefix: "/dispatch", roles: ["admin", "operator", "supervisor"] },
   { prefix: "/piano-giorno", roles: ["admin", "operator", "supervisor"] },
   { prefix: "/smistamento-tutti", roles: ["admin", "operator", "supervisor"] },
+  { prefix: "/foglio-mario", roles: ["admin", "operator", "supervisor"] },
   { prefix: "/confronto-mario", roles: ["admin", "operator", "supervisor"] },
   { prefix: "/controllo-giornata", roles: ["admin", "operator", "supervisor"] },
   { prefix: "/emergenza-assistenza", roles: ["admin", "operator", "supervisor"] },
