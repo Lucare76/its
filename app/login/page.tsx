@@ -307,16 +307,24 @@ export default function LoginPage() {
         </div>
         <div className="relative flex min-h-screen items-center justify-end px-5 py-8 sm:px-8 lg:px-14 2xl:px-24">
           <div className="w-full max-w-[390px] rounded-[28px] border border-white/70 bg-white p-5 shadow-2xl shadow-black/35 sm:p-7">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-slate-950 text-2xl font-black text-white shadow-xl shadow-slate-300">
-              A
-            </div>
-            <div className="mt-7 text-center">
+            <Image
+              src="/brand/logo-ischia-transfer-print.png"
+              alt="Ischia Transfer Service"
+              width={700}
+              height={254}
+              priority
+              className="mx-auto h-auto w-52"
+            />
+            <p className="mt-3 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+              Portale AURIS
+            </p>
+            <div className="mt-6 text-center">
               <h1 className="text-3xl font-black text-slate-950">Accesso riservato</h1>
               <p className="mt-2 text-sm leading-6 text-slate-500">
                 {mode === "login"
                   ? "Entra nella cabina operativa AURIS."
                   : mode === "register"
-                    ? "Invia i dati della tua agenzia: il team verifichera la richiesta."
+                    ? "Invia i dati della tua agenzia: il team verificherà la richiesta."
                     : "Ricevi un link sicuro per impostare una nuova password."}
               </p>
             </div>
